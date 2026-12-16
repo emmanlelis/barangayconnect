@@ -80,6 +80,14 @@ code {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
 }
 
+.blotter-history-scroll {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid #f0f0f0;
+  border-radius: 8px;
+  padding: 12px;
+}
+
 .status-badge {
   padding: 4px 8px;
   border-radius: 12px;

@@ -1,6 +1,7 @@
 const express = require('express');
 const { body, validationResult } = require('express-validator');
 const DocumentTemplate = require('../models/DocumentTemplate');
+const DocumentSignature = require('../models/DocumentSignature');
 const { protectAdmin, authorize } = require('../middleware/auth');
 
 const router = express.Router();
@@ -401,6 +402,119 @@ router.delete('/templates/:key', authorize('manage_complaints', 'manage_settings
     res.status(500).json({
       success: false,
       message: 'Server error while deleting document template'
+    });
+  }
+});
+
+// @desc    Get saved document signatures
+// @route   GET /api/admin/documents/signatures
+// @access  Private (Admin)
+router.get('/signatures', authorize('manage_complaints', 'manage_settings', 'admin_panel'), async (req, res) => {
+  try {
+    const signatures = await DocumentSignature.find()
+      .select('name imageUrl createdAt')
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      data: { signatures }
+    });
+  } catch (error) {
+    console.error('Load document signatures error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while loading saved signatures'
+    });
+  }
+});
+
+// @desc    Save a document signature
+// @route   POST /api/admin/documents/signatures
+// @access  Private (Admin)
+router.post('/signatures', [
+  body('name').trim().notEmpty().isLength({ max: 120 }).withMessage('Signature name is required and must be 120 characters or fewer'),
+  body('imageUrl')
+    .trim()
+    .custom((value) => {
+      if (/^\/uploads\/[A-Za-z0-9._-]+$/.test(value)) {
+        return true;
+      }
+
+      try {
+        return ['http:', 'https:'].includes(new URL(value).protocol);
+      } catch {
+        return false;
+      }
+    })
+    .withMessage('A valid uploaded signature image URL is required')
+], authorize('manage_complaints', 'manage_settings', 'admin_panel'), async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const signature = await DocumentSignature.create({
+      name: req.body.name,
+      imageUrl: req.body.imageUrl,
+      createdBy: req.admin?._id,
+      updatedBy: req.admin?._id
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Signature saved successfully',
+      data: {
+        signature: {
+          _id: signature._id,
+          name: signature.name,
+          imageUrl: signature.imageUrl,
+          createdAt: signature.createdAt
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Save document signature error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while saving signature'
+    });
+  }
+});
+
+// @desc    Remove a saved document signature
+// @route   DELETE /api/admin/documents/signatures/:id
+// @access  Private (Admin)
+router.delete('/signatures/:id', authorize('manage_complaints', 'manage_settings', 'admin_panel'), async (req, res) => {
+  try {
+    if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid signature ID'
+      });
+    }
+
+    const signature = await DocumentSignature.findByIdAndDelete(req.params.id);
+    if (!signature) {
+      return res.status(404).json({
+        success: false,
+        message: 'Saved signature not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'Saved signature removed from the library'
+    });
+  } catch (error) {
+    console.error('Delete document signature error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while removing saved signature'
     });
   }
 });

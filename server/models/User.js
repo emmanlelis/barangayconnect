@@ -19,6 +19,16 @@ const userSchema = new mongoose.Schema({
     trim: true,
     maxlength: [50, 'Last name cannot exceed 50 characters']
   },
+  dateOfBirth: {
+    type: Date,
+    default: null
+  },
+  occupation: {
+    type: String,
+    trim: true,
+    maxlength: [100, 'Occupation cannot exceed 100 characters'],
+    default: ''
+  },
   email: {
     type: String,
     required: false,
@@ -53,9 +63,28 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: null
   },
+  idDocumentUrl: {
+    type: String,
+    default: null
+  },
   isVerified: {
     type: Boolean,
     default: false
+  },
+  verificationStatus: {
+    type: String,
+    enum: ['pending', 'verified', 'needs_information', 'rejected'],
+    default: 'pending',
+    index: true
+  },
+  verificationNotes: {
+    type: String,
+    default: ''
+  },
+  verifiedAt: Date,
+  verifiedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Admin'
   },
   verificationToken: String,
   authenticatorSecret: {

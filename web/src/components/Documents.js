@@ -13,18 +13,26 @@ import {
   List,
   Tag,
   Empty,
-  Popconfirm
+  Popconfirm,
+  Modal,
+  Select
 } from 'antd';
 import {
   FileTextOutlined,
   SaveOutlined,
   ReloadOutlined,
   PlusOutlined,
-  DeleteOutlined
+  DeleteOutlined,
+  EditOutlined
 } from '@ant-design/icons';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { adminAPI } from '../services/api';
+import {
+  finishSignatureOverlayDrag,
+  moveSignatureOverlayDrag,
+  startSignatureOverlayDrag
+} from '../utils/signatureOverlay';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -48,7 +56,8 @@ const RICH_TEXT_FORMATS = [
   'bullet',
   'blockquote',
   'link',
-  'image'
+  'image',
+  'signatureOverlay'
 ];
 
 const isHtmlContent = (value = '') => /<[^>]+>/.test(value);
@@ -82,7 +91,24 @@ const isBodyContentEmpty = (bodyHtml = '') => {
   return !/<img\b[^>]*>/i.test(String(bodyHtml || ''));
 };
 
-const resolveUploadedImageUrl = (uploadResponse) => (
+const resolveApiAssetUrl = (assetUrl) => {
+  if (!assetUrl || /^https?:\/\//i.test(assetUrl) || assetUrl.startsWith('data:')) {
+    return assetUrl;
+  }
+
+  const apiOrigin = process.env.REACT_APP_API_URL
+    ? process.env.REACT_APP_API_URL.replace(/\/api\/?$/, '')
+    : `${window.location.protocol}//${window.location.hostname}:5000`;
+  const normalizedPath = String(assetUrl).replace(/\\/g, '/');
+  const localUploadsMatch = normalizedPath.match(/(?:^|\/)uploads\/([^/]+)$/i);
+  if (localUploadsMatch) {
+    return `${apiOrigin}/uploads/${encodeURIComponent(localUploadsMatch[1])}`;
+  }
+
+  return `${apiOrigin}${normalizedPath.startsWith('/') ? normalizedPath : `/${normalizedPath}`}`;
+};
+
+const resolveUploadedImageUrl = (uploadResponse) => resolveApiAssetUrl(
   uploadResponse?.data?.data?.image?.url
   || uploadResponse?.data?.data?.image?.secure_url
   || uploadResponse?.data?.data?.image?.secureUrl
@@ -98,8 +124,19 @@ const Documents = () => {
   const [deletingKey, setDeletingKey] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [activeTemplateKey, setActiveTemplateKey] = useState('');
+  const [signatureModalVisible, setSignatureModalVisible] = useState(false);
+  const [savedSignatures, setSavedSignatures] = useState([]);
+  const [signaturesLoading, setSignaturesLoading] = useState(false);
+  const [signatureName, setSignatureName] = useState('');
+  const [signatureSaving, setSignatureSaving] = useState(false);
+  const [signatureDeletingId, setSignatureDeletingId] = useState('');
+  const [selectedSignatureId, setSelectedSignatureId] = useState('');
+  const [isDrawingSignature, setIsDrawingSignature] = useState(false);
+  const [hasSignatureInk, setHasSignatureInk] = useState(false);
 
   const bodyEditorRef = useRef(null);
+  const signatureCanvasRef = useRef(null);
+  const signatureDragRef = useRef(null);
 
   const watchedBodyTemplate = Form.useWatch('bodyTemplate', form);
 
@@ -137,9 +174,30 @@ const Documents = () => {
     }
   }, [activeTemplateKey, isCreating]);
 
+  const loadSignatures = useCallback(async () => {
+    try {
+      setSignaturesLoading(true);
+      const response = await adminAPI.getDocumentSignatures();
+      if (!response?.data?.success) {
+        throw new Error(response?.data?.message || 'Failed to load saved signatures');
+      }
+
+      setSavedSignatures(response.data.data?.signatures || []);
+    } catch (error) {
+      console.error('Failed to load saved signatures:', error);
+      message.error(error?.response?.data?.message || error.message || 'Failed to load saved signatures');
+    } finally {
+      setSignaturesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadTemplates();
   }, [loadTemplates]);
+
+  useEffect(() => {
+    loadSignatures();
+  }, [loadSignatures]);
 
   useEffect(() => {
     if (isCreating) {
@@ -212,6 +270,214 @@ const Documents = () => {
       }
     }
   }), [handleInsertImageToEditor]);
+
+  const clearSignaturePad = () => {
+    const canvas = signatureCanvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (canvas && context) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    setHasSignatureInk(false);
+    setIsDrawingSignature(false);
+  };
+
+  const getSignatureCanvasPoint = (event) => {
+    const canvas = signatureCanvasRef.current;
+    const bounds = canvas?.getBoundingClientRect();
+    if (!canvas || !bounds?.width || !bounds?.height) {
+      return null;
+    }
+
+    return {
+      x: (event.clientX - bounds.left) * (canvas.width / bounds.width),
+      y: (event.clientY - bounds.top) * (canvas.height / bounds.height)
+    };
+  };
+
+  const handleSignaturePointerDown = (event) => {
+    const canvas = signatureCanvasRef.current;
+    const context = canvas?.getContext('2d');
+    const point = getSignatureCanvasPoint(event);
+    if (!canvas || !context || !point) {
+      return;
+    }
+
+    canvas.setPointerCapture(event.pointerId);
+    context.strokeStyle = '#111827';
+    context.fillStyle = '#111827';
+    context.lineWidth = 5;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.arc(point.x, point.y, 2, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.moveTo(point.x, point.y);
+    setIsDrawingSignature(true);
+    setHasSignatureInk(true);
+  };
+
+  const handleSignaturePointerMove = (event) => {
+    if (!isDrawingSignature) {
+      return;
+    }
+
+    const canvas = signatureCanvasRef.current;
+    const context = canvas?.getContext('2d');
+    const point = getSignatureCanvasPoint(event);
+    if (!context || !point) {
+      return;
+    }
+
+    context.lineTo(point.x, point.y);
+    context.stroke();
+  };
+
+  const finishSignatureStroke = () => {
+    signatureCanvasRef.current?.getContext('2d')?.closePath();
+    setIsDrawingSignature(false);
+  };
+
+  const handleOpenSignatureManager = () => {
+    setSignatureName('');
+    clearSignaturePad();
+    setSignatureModalVisible(true);
+    loadSignatures();
+  };
+
+  const handleCloseSignatureManager = () => {
+    clearSignaturePad();
+    setSignatureName('');
+    setSignatureModalVisible(false);
+  };
+
+  const handleSaveSignature = async () => {
+    if (!signatureName.trim()) {
+      message.warning('Enter a name for this signature');
+      return;
+    }
+    if (!hasSignatureInk) {
+      message.warning('Draw a signature before saving');
+      return;
+    }
+
+    const canvas = signatureCanvasRef.current;
+    if (!canvas) {
+      message.error('Signature pad is unavailable. Please try again.');
+      return;
+    }
+
+    setSignatureSaving(true);
+    try {
+      const signatureBlob = await new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error('Could not create an image from the signature'));
+          }
+        }, 'image/png');
+      });
+      const formData = new FormData();
+      formData.append('image', signatureBlob, 'document-signature.png');
+
+      const uploadResponse = await adminAPI.uploadSingleImage(formData);
+      const imageUrl = resolveUploadedImageUrl(uploadResponse);
+      if (!imageUrl) {
+        throw new Error('Signature image upload completed without returning an image URL');
+      }
+
+      const response = await adminAPI.createDocumentSignature({
+        name: signatureName.trim(),
+        imageUrl
+      });
+      if (!response?.data?.success || !response.data.data?.signature) {
+        throw new Error(response?.data?.message || 'Failed to save signature');
+      }
+
+      setSavedSignatures((current) => [response.data.data.signature, ...current]);
+      setSignatureName('');
+      clearSignaturePad();
+      message.success('Signature saved to the library');
+    } catch (error) {
+      console.error('Failed to save signature:', error);
+      const validationMessage = error?.response?.data?.errors?.[0]?.msg;
+      message.error(validationMessage || error?.response?.data?.message || error.message || 'Failed to save signature');
+    } finally {
+      setSignatureSaving(false);
+    }
+  };
+
+  const handleDeleteSignature = async (signature) => {
+    try {
+      setSignatureDeletingId(signature._id);
+      const response = await adminAPI.deleteDocumentSignature(signature._id);
+      if (!response?.data?.success) {
+        throw new Error(response?.data?.message || 'Failed to remove saved signature');
+      }
+
+      setSavedSignatures((current) => current.filter((item) => item._id !== signature._id));
+      setSelectedSignatureId((current) => (current === signature._id ? '' : current));
+      message.success('Signature removed from the library');
+    } catch (error) {
+      console.error('Failed to delete signature:', error);
+      message.error(error?.response?.data?.message || error.message || 'Failed to remove saved signature');
+    } finally {
+      setSignatureDeletingId('');
+    }
+  };
+
+  const handleInsertSavedSignature = () => {
+    const signature = savedSignatures.find((item) => item._id === selectedSignatureId);
+    if (!signature) {
+      message.warning('Select a saved signature first');
+      return;
+    }
+
+    const quill = bodyEditorRef.current?.getEditor();
+    if (!quill) {
+      message.error('Template editor is not ready. Please try again.');
+      return;
+    }
+
+    const selection = quill.getSelection(true);
+    const insertIndex = selection ? selection.index : quill.getLength();
+    const bounds = quill.getBounds(insertIndex);
+    const editorBounds = quill.root.getBoundingClientRect();
+    const containerBounds = quill.container.getBoundingClientRect();
+    const left = bounds
+      ? Math.max(0, bounds.left + containerBounds.left - editorBounds.left)
+      : 24;
+    const top = bounds
+      ? Math.max(0, bounds.top + containerBounds.top - editorBounds.top)
+      : 24;
+    const imageUrl = resolveApiAssetUrl(signature.imageUrl);
+    quill.insertEmbed(insertIndex, 'signatureOverlay', {
+      imageUrl,
+      left,
+      top,
+      width: 220
+    }, 'user');
+    quill.setSelection(insertIndex + 1, 0, 'user');
+
+    form.setFieldsValue({ bodyTemplate: quill.root.innerHTML });
+    message.success(`${signature.name} signature inserted. Drag it into position.`);
+  };
+
+  const handleSignatureOverlayPointerDown = (event) => (
+    startSignatureOverlayDrag(event, bodyEditorRef, signatureDragRef)
+  );
+  const handleSignatureOverlayPointerMove = (event) => (
+    moveSignatureOverlayDrag(event, bodyEditorRef, signatureDragRef)
+  );
+  const finishTemplateSignatureDrag = (event) => (
+    finishSignatureOverlayDrag(
+      event,
+      bodyEditorRef,
+      signatureDragRef,
+      (content) => form.setFieldsValue({ bodyTemplate: content })
+    )
+  );
 
   const startNewTemplate = () => {
     setIsCreating(true);
@@ -325,13 +591,18 @@ const Documents = () => {
     <div style={{ padding: 24 }}>
       <Card>
         <Space direction="vertical" style={{ width: '100%' }} size={16}>
-          <div>
-            <Title level={2} style={{ marginBottom: 4 }}>
-              <FileTextOutlined /> Documents
-            </Title>
-            <Text type="secondary">
-              Create, edit, and manage letter templates. Use the editor controls for formatting, alignment, and image insertion.
-            </Text>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
+            <div>
+              <Title level={2} style={{ marginBottom: 4 }}>
+                <FileTextOutlined /> Documents
+              </Title>
+              <Text type="secondary">
+                Create, edit, and manage letter templates. Use the editor controls for formatting, alignment, and image insertion.
+              </Text>
+            </div>
+            <Button icon={<EditOutlined />} onClick={handleOpenSignatureManager}>
+              Manage eSignatures
+            </Button>
           </div>
 
           <Row gutter={16}>
@@ -435,7 +706,14 @@ const Documents = () => {
                       }
                     ]}
                   >
-                    <div style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
+                    <div
+                      className="signature-overlay-canvas signature-overlay-editor"
+                      style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}
+                      onPointerDownCapture={handleSignatureOverlayPointerDown}
+                      onPointerMoveCapture={handleSignatureOverlayPointerMove}
+                      onPointerUpCapture={finishTemplateSignatureDrag}
+                      onPointerCancelCapture={finishTemplateSignatureDrag}
+                    >
                       <ReactQuill
                         ref={bodyEditorRef}
                         theme="snow"
@@ -447,6 +725,35 @@ const Documents = () => {
                         style={{ minHeight: 280, background: '#fff' }}
                       />
                     </div>
+                  </Form.Item>
+
+                  <Form.Item label="Insert Saved Signature">
+                    <Row gutter={8}>
+                      <Col flex="auto">
+                        <Select
+                          style={{ width: '100%' }}
+                          value={selectedSignatureId || undefined}
+                          placeholder="Select a saved signature"
+                          loading={signaturesLoading}
+                          options={savedSignatures.map((signature) => ({
+                            value: signature._id,
+                            label: signature.name
+                          }))}
+                          onChange={setSelectedSignatureId}
+                        />
+                      </Col>
+                      <Col>
+                        <Button
+                          onClick={handleInsertSavedSignature}
+                          disabled={!selectedSignatureId}
+                        >
+                          Insert Signature
+                        </Button>
+                      </Col>
+                    </Row>
+                    <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
+                      The signature floats above the text without changing its alignment. Drag it into position; the placement is saved with the template.
+                    </Text>
                   </Form.Item>
 
                   <Form.Item style={{ marginBottom: 0 }}>
@@ -471,7 +778,7 @@ const Documents = () => {
 
           <Card size="small" title="Notes" style={{ background: '#fafafa' }}>
             <Paragraph style={{ marginBottom: 8 }}>
-              You can directly format template content (bold, align center, insert images, etc.) using the toolbar.
+              You can directly format template content (bold, align center, insert images, and saved signatures) using the toolbar.
             </Paragraph>
             <Paragraph style={{ marginBottom: 0 }}>
               Template fields are now manually editable in Letter Generation, so placeholders are optional.
@@ -479,6 +786,134 @@ const Documents = () => {
           </Card>
         </Space>
       </Card>
+
+      <Modal
+        title="Manage Saved eSignatures"
+        visible={signatureModalVisible}
+        onCancel={handleCloseSignatureManager}
+        footer={null}
+        width={900}
+      >
+        <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
+          Draw a signature, give it a clear name, and save it to reuse in document templates.
+        </Text>
+        <Row gutter={[16, 16]}>
+          <Col xs={24} md={12}>
+            <Card size="small" title="Draw New Signature">
+              <Form.Item label="Signature Name" required>
+                <Input
+                  maxLength={120}
+                  value={signatureName}
+                  onChange={(event) => setSignatureName(event.target.value)}
+                  placeholder="For example: Barangay Chairman"
+                />
+              </Form.Item>
+              <canvas
+                ref={signatureCanvasRef}
+                width={900}
+                height={260}
+                aria-label="Draw signature here"
+                onPointerDown={handleSignaturePointerDown}
+                onPointerMove={handleSignaturePointerMove}
+                onPointerUp={finishSignatureStroke}
+                onPointerCancel={finishSignatureStroke}
+                style={{
+                  display: 'block',
+                  width: '100%',
+                  height: 180,
+                  border: '1px solid #d9d9d9',
+                  borderRadius: 6,
+                  background: '#fff',
+                  touchAction: 'none',
+                  cursor: 'crosshair'
+                }}
+              />
+              <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
+                Draw with a mouse, touch screen, or stylus.
+              </Text>
+              <Space style={{ marginTop: 12 }}>
+                <Button icon={<ReloadOutlined />} onClick={clearSignaturePad}>
+                  Clear
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<SaveOutlined />}
+                  loading={signatureSaving}
+                  onClick={handleSaveSignature}
+                >
+                  Save Signature
+                </Button>
+              </Space>
+            </Card>
+          </Col>
+          <Col xs={24} md={12}>
+            <Card
+              size="small"
+              title="Saved Signatures"
+              extra={<Button size="small" icon={<ReloadOutlined />} onClick={loadSignatures}>Reload</Button>}
+            >
+              <Spin spinning={signaturesLoading}>
+                {savedSignatures.length === 0 ? (
+                  <Empty description="No saved signatures yet" />
+                ) : (
+                  <List
+                    dataSource={savedSignatures}
+                    renderItem={(signature) => (
+                      <List.Item
+                        key={signature._id}
+                        actions={[
+                          <Popconfirm
+                            key="delete-signature"
+                            title="Remove this signature from the library?"
+                            description="Signatures already inserted into templates will remain there."
+                            onConfirm={() => handleDeleteSignature(signature)}
+                            okText="Remove"
+                            cancelText="Keep"
+                          >
+                            <Button
+                              size="small"
+                              danger
+                              icon={<DeleteOutlined />}
+                              loading={signatureDeletingId === signature._id}
+                            >
+                              Remove
+                            </Button>
+                          </Popconfirm>
+                        ]}
+                      >
+                        <List.Item.Meta
+                          avatar={(
+                            <div style={{
+                              width: 110,
+                              height: 56,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              border: '1px solid #f0f0f0',
+                              borderRadius: 4,
+                              background: '#fff'
+                            }}>
+                              <img
+                                src={resolveApiAssetUrl(signature.imageUrl)}
+                                alt={`${signature.name} signature`}
+                                style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+                              />
+                            </div>
+                          )}
+                          title={signature.name}
+                          description={signature.createdAt
+                            ? `Saved ${new Date(signature.createdAt).toLocaleDateString()}`
+                            : 'Saved signature'}
+                        />
+                      </List.Item>
+                    )}
+                  />
+                )}
+              </Spin>
+            </Card>
+          </Col>
+        </Row>
+      </Modal>
     </div>
   );
 };

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Table, Button, Tag, Space, Input, Select, message, Modal, Form, Switch, Popconfirm } from 'antd';
 import { EditOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { adminAPI } from '../services/api';
+import VerifiedBadge from './VerifiedBadge';
 
 const Users = () => {
   const [users, setUsers] = useState([]);
@@ -157,7 +158,12 @@ const Users = () => {
       title: 'Name',
       dataIndex: 'firstName',
       key: 'name',
-      render: (_, record) => `${record.firstName} ${record.lastName}`,
+      render: (_, record) => (
+        <Space>
+          <span>{record.firstName} {record.lastName}</span>
+          <VerifiedBadge user={record} />
+        </Space>
+      ),
     },
     {
       title: 'Email',
@@ -343,7 +349,7 @@ const Users = () => {
             </Button>,
           ]
         }
-        width={600}
+        width={900}
       >
         {isEditMode ? (
           <Form
@@ -401,7 +407,10 @@ const Users = () => {
         ) : (
           selectedUser && (
             <div>
-              <p><strong>Name:</strong> {selectedUser.firstName} {selectedUser.lastName}</p>
+              <p>
+                <strong>Name:</strong> {selectedUser.firstName} {selectedUser.lastName}
+                <VerifiedBadge user={selectedUser} />
+              </p>
               <p><strong>Email:</strong> {selectedUser.email}</p>
               <p><strong>Phone:</strong> {selectedUser.phoneNumber}</p>
               <p><strong>Address:</strong> {selectedUser.address?.barangay}, {selectedUser.address?.city}</p>
@@ -446,7 +455,7 @@ const Users = () => {
             Create User
           </Button>,
         ]}
-        width={700}
+        width={900}
       >
         <Form
           form={addForm}

@@ -1,12 +1,12 @@
 const express = require('express');
-const { body, validationResult } = require('express-validator');
+const { body, query, validationResult } = require('express-validator');
 const { authenticator } = require('otplib');
 const Complaint = require('../models/Complaint');
 const Admin = require('../models/Admin');
 const User = require('../models/User');
 const Blotter = require('../models/Blotter');
 const { protectAdmin, authorize } = require('../middleware/auth');
-const { getMailTransport, getMailSettingsResponse } = require('../services/mailService');
+const { getMailTransport, getMailSettingsResponse, saveMailSettings, testMailSettings } = require('../services/mailService');
 const cloudinary = require('cloudinary').v2;
 const {
   createNotification,
@@ -17,6 +17,20 @@ const {
   resolveBlotterRecipients
 } = require('../services/notificationService');
 const { buildAccountChangeLog } = require('../utils/accountChange');
+const {
+  MEDIATION_TIME_SLOTS,
+  findBookedMediationSlot,
+  normalizeMediationDate
+} = require('../utils/mediationSchedule');
+const {
+  resolveManualDefendantEntry,
+  validateManualDefendant
+} = require('../utils/manualDefendant');
+const { normalizeBlotterAttachments } = require('../utils/blotterAttachments');
+const {
+  createMonthlyBlotterReport,
+  getMonthlyReportDateRange
+} = require('../utils/monthlyBlotterReport');
 
 const router = express.Router();
 
@@ -25,6 +39,46 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const notDeletedUserFilter = {
   $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }]
 };
+const manualBlotterSubcategories = {
+  'Civil & Financial Disputes (Subject to KP Mediation)': [
+    'Collection of Sum of Money / Unpaid Debt',
+    'Breach of Contract / Agreement',
+    'Land / Boundary Dispute',
+    'Ejectment / Landlord-Tenant Dispute',
+    'Damage to Property (Unintentional / Civil)'
+  ],
+  'Minor Criminal Offenses (Subject to KP Mediation — Penalties ≤ 1 Year or Fine ≤ ₱5,000)': [
+    'Slight Physical Injuries',
+    'Oral Defamation (Slander) / Intriguing Against Honor',
+    'Slander by Deed',
+    'Grave / Light Threats',
+    'Unjust Vexation / Light Coercion',
+    'Trespassing (Simple / Qualified without violence)',
+    'Malicious Mischief',
+    'Theft / Estafa (Minor Value)'
+  ],
+  'Community, Public Order & Administrative Reports (Usually "For Record Only" or Ordinance Enforcement)': [
+    'Noise Disturbance / Public Nuisance',
+    'Alarm and Scandal',
+    'Stray Animals / Pet-Related Complaints',
+    'Road / Sidewalk Obstruction',
+    'Curfew Violation',
+    'Vehicular / Traffic Accident',
+    'Lost and Found / Missing Items or IDs',
+    'Natural Calamity / Fire / Hazard Incident'
+  ],
+  'Special Cases & Major Offenses (Strictly NOT for KP Mediation — Immediate Referral Required)': [
+    'VAWC (Violence Against Women and Their Children - RA 9262)',
+    'Child Abuse / CICL (Children in Conflict with the Law - RA 7610 / RA 9344)',
+    'Serious / Less Serious Physical Injuries',
+    'Robbery / Carnapping / Major Theft',
+    'Illegal Drugs / Gambling',
+    'Missing Person'
+  ]
+};
+const hasBlotterRecord = (userId) => Blotter.exists({
+  $or: [{ complainantUser: userId }, { defendantUser: userId }]
+});
 
 // All admin routes require admin authentication
 router.use(protectAdmin);
@@ -39,7 +93,15 @@ router.get('/dashboard', authorize('view_reports', 'admin_panel'), async (req, r
 
     // Get blotter statistics by status
     const totalComplaints = await Blotter.countDocuments(activeBlotterFilter);
-    const newAppBlotters = await Blotter.countDocuments({ ...activeBlotterFilter, status: 'new' });
+    const newAppBlotters = await Blotter.countDocuments({
+      ...activeBlotterFilter,
+      status: 'new',
+      isAnonymous: { $ne: true }
+    });
+    const ongoingBlotters = await Blotter.countDocuments({
+      ...activeBlotterFilter,
+      status: { $in: ['ongoing', 'ongoing-no-mediation', 'ongoing-2nd', 'ongoing-3rd'] }
+    });
     const newOngoingBlotters = await Blotter.countDocuments({ ...activeBlotterFilter, status: 'ongoing' });
     const ongoingNoMediation = await Blotter.countDocuments({ ...activeBlotterFilter, status: 'ongoing-no-mediation' });
     const ongoing2ndMediation = await Blotter.countDocuments({ ...activeBlotterFilter, status: 'ongoing-2nd' });
@@ -53,6 +115,7 @@ router.get('/dashboard', authorize('view_reports', 'admin_panel'), async (req, r
     console.log('Dashboard Statistics:', {
       totalComplaints,
       newAppBlotters,
+      ongoingBlotters,
       newOngoingBlotters,
       ongoingNoMediation,
       ongoing2ndMediation,
@@ -66,9 +129,11 @@ router.get('/dashboard', authorize('view_reports', 'admin_panel'), async (req, r
     // Get recent blotters
     const recentComplaints = await Blotter.find(activeBlotterFilter)
       .populate('createdBy', 'firstName lastName')
+      .populate('complainantUser', 'firstName lastName isVerified verificationStatus')
+      .populate('defendantUser', 'firstName lastName isVerified verificationStatus')
       .sort({ createdAt: -1 })
       .limit(10)
-      .select('caseNumber complainant respondent status createdAt createdBy');
+      .select('caseNumber complainant respondent complainantUser defendantUser isAnonymous status createdAt createdBy');
 
     // Get blotters by status for charts
     const blottersByStatus = await Blotter.aggregate([
@@ -143,6 +208,7 @@ router.get('/dashboard', authorize('view_reports', 'admin_panel'), async (req, r
         statistics: {
           totalComplaints,
           newAppBlotters,
+          ongoingBlotters,
           newOngoingBlotters,
           ongoingNoMediation,
           ongoing2ndMediation,
@@ -164,6 +230,55 @@ router.get('/dashboard', authorize('view_reports', 'admin_panel'), async (req, r
     res.status(500).json({
       success: false,
       message: 'Server error while fetching dashboard data'
+    });
+  }
+});
+
+// @desc    Get a monthly blotter report for PNP/DILG submission
+// @route   GET /api/admin/reports/monthly-blotters
+// @access  Private (Admin)
+router.get('/reports/monthly-blotters', [
+  query('month').isInt({ min: 1, max: 12 }).withMessage('Month must be between 1 and 12'),
+  query('year').isInt({ min: 1900, max: 2100 }).withMessage('Year must be between 1900 and 2100')
+], authorize('view_reports', 'admin_panel'), async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: errors.array()[0].msg
+      });
+    }
+
+    const month = Number(req.query.month);
+    const year = Number(req.query.year);
+    const { start, end } = getMonthlyReportDateRange(year, month);
+    const blotters = await Blotter.find({
+      isDeleted: { $ne: true },
+      createdAt: { $gte: start, $lt: end }
+    })
+      .select('caseNumber createdAt incidentDate category subCategory complainant isAnonymous complainantUser sourceComplaint respondent respondentName respondentAddress respondentContactNumber respondentEmail defendantUser description location status resolution notes notesHistory activityHistory generatedDocuments.body')
+      .populate('complainantUser', 'firstName middleName lastName email phoneNumber address')
+      .populate('defendantUser', 'firstName middleName lastName email phoneNumber address')
+      .populate({
+        path: 'sourceComplaint',
+        select: 'user description incidentDate location category subCategory isAnonymous respondentName respondentAddress respondentContactNumber respondentEmail',
+        populate: {
+          path: 'user',
+          select: 'firstName middleName lastName email phoneNumber address'
+        }
+      })
+      .sort({ createdAt: 1, caseNumber: 1 });
+
+    res.json({
+      success: true,
+      data: createMonthlyBlotterReport(blotters, { month, year })
+    });
+  } catch (error) {
+    console.error('Get monthly blotter report error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while generating monthly blotter report'
     });
   }
 });
@@ -211,7 +326,7 @@ router.get('/complaints', authorize('view_complaints'), async (req, res) => {
     const skip = (page - 1) * limit;
 
     const complaints = await Complaint.find(filter)
-      .populate('user', 'firstName lastName email phoneNumber')
+      .populate('user', 'firstName lastName email phoneNumber isVerified verificationStatus')
       .populate('assignedTo', 'firstName lastName position')
       .sort(sort)
       .skip(skip)
@@ -247,8 +362,8 @@ router.get('/complaints', authorize('view_complaints'), async (req, res) => {
 router.get('/complaints/mediation', authorize('view_complaints'), async (req, res) => {
   try {
     const complaints = await Complaint.find()
-      .populate('user', 'firstName lastName email phoneNumber address')
-      .populate('defendant', 'firstName lastName email phoneNumber address')
+      .populate('user', 'firstName lastName email phoneNumber address isVerified verificationStatus')
+      .populate('defendant', 'firstName lastName email phoneNumber address isVerified verificationStatus')
       .sort({ createdAt: -1 });
 
     res.json({
@@ -325,8 +440,8 @@ router.put('/complaints/:id/defendant', [
 
     // Populate after saving
     const updatedComplaint = await Complaint.findById(req.params.id)
-      .populate('user', 'firstName lastName email')
-      .populate('defendant', 'firstName lastName email');
+      .populate('user', 'firstName lastName email isVerified verificationStatus')
+      .populate('defendant', 'firstName lastName email isVerified verificationStatus');
 
     res.json({
       success: true,
@@ -404,6 +519,9 @@ router.post('/users', [
   body('lastName').notEmpty().withMessage('Last name is required'),
   body('phoneNumber').notEmpty().withMessage('Phone number is required'),
   body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('dateOfBirth').optional({ checkFalsy: true }).isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format').bail().custom((value) => value <= new Date().toISOString().slice(0, 10)).withMessage('Date of birth cannot be in the future'),
+  body('occupation').optional({ checkFalsy: true }).trim().isLength({ max: 100 }).withMessage('Occupation cannot exceed 100 characters'),
+  body('idDocumentUrl').notEmpty().withMessage('A valid ID attachment is required'),
   body('address.barangay').notEmpty().withMessage('Barangay is required'),
   body('address.city').notEmpty().withMessage('City is required'),
   body('address.province').notEmpty().withMessage('Province is required'),
@@ -419,7 +537,7 @@ router.post('/users', [
       });
     }
 
-    const { firstName, middleName, lastName, email, password, phoneNumber, address, profilePicture } = req.body;
+    const { firstName, middleName, lastName, dateOfBirth, occupation, email, password, phoneNumber, address, profilePicture, idDocumentUrl } = req.body;
 
     // Check if email already exists (if provided)
     if (email) {
@@ -437,12 +555,18 @@ router.post('/users', [
       firstName,
       middleName,
       lastName,
+      dateOfBirth: dateOfBirth ? new Date(`${dateOfBirth}T00:00:00`) : null,
+      occupation: String(occupation || '').trim(),
       email,
       password,
       phoneNumber,
       address,
       profilePicture: profilePicture || null,
+      idDocumentUrl,
       isVerified: true, // Admin created users are pre-verified
+      verificationStatus: 'verified',
+      verifiedAt: new Date(),
+      verifiedBy: req.admin._id,
       isActive: true
     });
 
@@ -453,12 +577,17 @@ router.post('/users', [
         user: {
           id: user._id,
           firstName: user.firstName,
+          middleName: user.middleName,
           lastName: user.lastName,
+          dateOfBirth: user.dateOfBirth,
+          occupation: user.occupation,
           email: user.email,
           phoneNumber: user.phoneNumber,
           address: user.address,
           profilePicture: user.profilePicture,
+          idDocumentUrl: user.idDocumentUrl,
           isVerified: user.isVerified,
+          verificationStatus: user.verificationStatus,
           isActive: user.isActive
         }
       }
@@ -478,7 +607,7 @@ router.post('/users', [
 // @access  Private (Admin)
 router.get('/users', authorize('manage_users'), async (req, res) => {
   try {
-    const { page = 1, limit = 20, search, isActive, filterType = 'active' } = req.query;
+    const { page = 1, limit = 20, search, firstName, lastName, phoneNumber, email, isActive, filterType = 'active' } = req.query;
     const pageNumber = Math.max(parseInt(page, 10) || 1, 1);
     const limitNumber = Math.max(parseInt(limit, 10) || 20, 1);
     const normalizedSearch = typeof search === 'string' ? search.trim() : '';
@@ -490,6 +619,15 @@ router.get('/users', authorize('manage_users'), async (req, res) => {
       andFilters.push({ isDeleted: true });
     } else {
       andFilters.push(notDeletedUserFilter);
+    }
+
+    if (req.query.verificationStatus) {
+      andFilters.push({
+        $or: [
+          { verificationStatus: req.query.verificationStatus },
+          ...(req.query.verificationStatus === 'pending' ? [{ isVerified: false, verificationStatus: { $exists: false } }] : [])
+        ]
+      });
     }
 
     if (isActive !== undefined) {
@@ -508,6 +646,27 @@ router.get('/users', authorize('manage_users'), async (req, res) => {
         { phoneNumber: { $regex: safeSearchRegex, $options: 'i' } }
         ]
       });
+    }
+
+    const identityFilters = [];
+    const normalizedFirstNameSearch = typeof firstName === 'string' ? firstName.trim() : '';
+    const normalizedLastNameSearch = typeof lastName === 'string' ? lastName.trim() : '';
+    const normalizedPhoneSearch = typeof phoneNumber === 'string' ? phoneNumber.trim() : '';
+    const normalizedEmailSearch = normalizeEmail(email);
+    if (normalizedFirstNameSearch) {
+      identityFilters.push({ firstName: { $regex: escapeRegex(normalizedFirstNameSearch), $options: 'i' } });
+    }
+    if (normalizedLastNameSearch) {
+      identityFilters.push({ lastName: { $regex: escapeRegex(normalizedLastNameSearch), $options: 'i' } });
+    }
+    if (normalizedPhoneSearch) {
+      identityFilters.push({ phoneNumber: { $regex: escapeRegex(normalizedPhoneSearch), $options: 'i' } });
+    }
+    if (normalizedEmailSearch) {
+      identityFilters.push({ email: normalizedEmailSearch });
+    }
+    if (identityFilters.length) {
+      andFilters.push({ $and: identityFilters });
     }
 
     const filter = andFilters.length === 1 ? andFilters[0] : { $and: andFilters };
@@ -541,6 +700,91 @@ router.get('/users', authorize('manage_users'), async (req, res) => {
       success: false,
       message: 'Server error while fetching users'
     });
+  }
+});
+
+router.get('/users/:id/details', authorize('manage_users', 'view_complaints', 'manage_complaints', 'admin_panel'), async (req, res) => {
+  try {
+    const user = await User.findById(req.params.id)
+      .select('firstName middleName lastName dateOfBirth occupation email phoneNumber address profilePicture idDocumentUrl verificationStatus isVerified verifiedAt isActive isDeleted deletedAt createdAt +authenticatorSecret');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        user: {
+          _id: user._id,
+          firstName: user.firstName,
+          middleName: user.middleName,
+          lastName: user.lastName,
+          dateOfBirth: user.dateOfBirth,
+          occupation: user.occupation,
+          email: user.email,
+          phoneNumber: user.phoneNumber,
+          address: user.address,
+          profilePicture: user.profilePicture,
+          idDocumentUrl: user.idDocumentUrl,
+          verificationStatus: user.verificationStatus,
+          isVerified: user.isVerified,
+          verifiedAt: user.verifiedAt,
+          isActive: user.isActive,
+          isDeleted: user.isDeleted,
+          deletedAt: user.deletedAt,
+          createdAt: user.createdAt
+        },
+        authenticatorLinked: Boolean(user.authenticatorSecret)
+      }
+    });
+  } catch (error) {
+    console.error('Get user details error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching user details'
+    });
+  }
+});
+
+router.put('/users/:id/verification', authorize('manage_users'), async (req, res) => {
+  try {
+    const { status, notes } = req.body;
+    const allowedStatuses = ['verified', 'needs_information', 'rejected'];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid verification status' });
+    }
+    if (status === 'rejected' && (typeof notes !== 'string' || !notes.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'A reason is required when denying an account application.'
+      });
+    }
+    if (typeof notes === 'string' && notes.length > 1000) {
+      return res.status(400).json({ success: false, message: 'Verification notes cannot exceed 1000 characters.' });
+    }
+
+    const user = await User.findOne({ _id: req.params.id, ...notDeletedUserFilter });
+    if (!user) return res.status(404).json({ success: false, message: 'User not found' });
+
+    user.verificationStatus = status;
+    user.isVerified = status === 'verified';
+    user.verificationNotes = typeof notes === 'string' ? notes.trim() : '';
+    user.verifiedAt = status === 'verified' ? new Date() : undefined;
+    user.verifiedBy = status === 'verified' ? req.admin._id : undefined;
+    if (status === 'rejected') {
+      user.authenticatorSecret = null;
+    }
+    await user.save();
+
+    res.json({
+      success: true,
+      message: `User marked ${status.replace('_', ' ')}`,
+      data: { user: user.toObject({ transform: (_doc, ret) => { delete ret.password; return ret; } }) }
+    });
+  } catch (error) {
+    console.error('Update user verification error:', error);
+    res.status(500).json({ success: false, message: 'Server error while updating verification' });
   }
 });
 
@@ -681,11 +925,14 @@ router.put('/users/:id', [
   body('firstName').optional().notEmpty().withMessage('First name cannot be empty'),
   body('middleName').optional(),
   body('lastName').optional().notEmpty().withMessage('Last name cannot be empty'),
+  body('dateOfBirth').optional({ checkFalsy: true }).isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format').bail().custom((value) => value <= new Date().toISOString().slice(0, 10)).withMessage('Date of birth cannot be in the future'),
+  body('occupation').optional().isString().isLength({ max: 100 }).withMessage('Occupation cannot exceed 100 characters'),
   body('email').optional().isEmail().withMessage('Please provide a valid email'),
   body('password').optional().isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
   body('phoneNumber').optional().notEmpty().withMessage('Phone number cannot be empty'),
   body('address').optional().isObject().withMessage('Address must be an object'),
-  body('profilePicture').optional()
+  body('profilePicture').optional(),
+  body('idDocumentUrl').optional().isString().withMessage('ID document URL must be a string')
 ], authorize('manage_users'), async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -697,7 +944,7 @@ router.put('/users/:id', [
       });
     }
 
-    const { firstName, middleName, lastName, email, password, phoneNumber, address, profilePicture } = req.body;
+    const { firstName, middleName, lastName, dateOfBirth, occupation, email, password, phoneNumber, address, profilePicture, idDocumentUrl } = req.body;
     
     const user = await User.findById(req.params.id);
     
@@ -726,10 +973,13 @@ router.put('/users/:id', [
     if (firstName !== undefined) user.firstName = firstName;
     if (middleName !== undefined) user.middleName = middleName;
     if (lastName !== undefined) user.lastName = lastName;
+    if (dateOfBirth !== undefined) user.dateOfBirth = dateOfBirth ? new Date(`${dateOfBirth}T00:00:00`) : null;
+    if (occupation !== undefined) user.occupation = String(occupation || '').trim();
     if (email !== undefined) user.email = normalizedEmail;
     if (password) user.password = password;
     if (phoneNumber !== undefined) user.phoneNumber = phoneNumber;
     if (profilePicture !== undefined) user.profilePicture = profilePicture || null;
+    if (idDocumentUrl !== undefined) user.idDocumentUrl = idDocumentUrl || null;
     if (address) {
       user.address = {
         ...user.address,
@@ -785,6 +1035,105 @@ router.put('/users/:id', [
     res.status(500).json({
       success: false,
       message: 'Server error while updating user'
+    });
+  }
+});
+
+router.get('/users/:id/authenticator/status', authorize('manage_users'), async (req, res) => {
+  try {
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...notDeletedUserFilter
+    }).select('+authenticatorSecret');
+
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    res.json({
+      success: true,
+      data: { isLinked: Boolean(user.authenticatorSecret) }
+    });
+  } catch (error) {
+    console.error('Get user authenticator status error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while checking authenticator status'
+    });
+  }
+});
+
+router.post('/users/:id/authenticator/unlink', [
+  body('otp').matches(/^\d{6}$/).withMessage('Authenticator code must be 6 digits')
+], authorize('manage_users'), async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const admin = await Admin.findById(req.admin._id).select('+authenticatorSecret');
+    if (!admin) {
+      return res.status(401).json({ success: false, message: 'Admin account not found' });
+    }
+    if (!admin.authenticatorSecret) {
+      return res.status(400).json({
+        success: false,
+        message: 'Authenticator is not set up for this admin account'
+      });
+    }
+    if (!authenticator.check(String(req.body.otp).trim(), admin.authenticatorSecret)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid authenticator code'
+      });
+    }
+
+    const user = await User.findOne({
+      _id: req.params.id,
+      ...notDeletedUserFilter
+    }).select('+authenticatorSecret');
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    if (!user.authenticatorSecret) {
+      return res.status(409).json({
+        success: false,
+        message: 'This account does not have a linked authenticator.'
+      });
+    }
+
+    user.authenticatorSecret = null;
+    user.accountChanges = [{
+      action: 'authenticator_unlinked',
+      source: 'web-admin',
+      actorType: 'admin',
+      actorId: req.admin._id,
+      changedFields: ['authenticatorSecret'],
+      changes: [{
+        field: 'authenticatorSecret',
+        label: 'Authenticator',
+        before: 'Linked',
+        after: 'Not linked'
+      }],
+      createdAt: new Date()
+    }, ...(user.accountChanges || [])].slice(0, 20);
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Authenticator unlinked. The user must set it up again at next sign-in.',
+      data: { isLinked: false }
+    });
+  } catch (error) {
+    console.error('Unlink user authenticator error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while unlinking authenticator'
     });
   }
 });
@@ -893,6 +1242,14 @@ router.delete('/users/:id', authorize('manage_users'), async (req, res) => {
       });
     }
 
+    if (await hasBlotterRecord(user._id)) {
+      return res.status(409).json({
+        success: false,
+        code: 'USER_HAS_BLOTTER_RECORDS',
+        message: 'This account cannot be deleted because it is associated with a blotter record. Records must be retained for record-keeping purposes.'
+      });
+    }
+
     user.isDeleted = true;
     user.deletedAt = new Date();
     user.deletedBy = req.admin ? req.admin._id : undefined;
@@ -991,6 +1348,14 @@ router.post('/users/:id/permanent-delete', authorize('manage_users'), async (req
     const user = await User.findOne({ _id: req.params.id, isDeleted: true });
     if (!user) {
       return res.status(404).json({ success: false, message: 'Deleted user not found' });
+    }
+
+    if (await hasBlotterRecord(user._id)) {
+      return res.status(409).json({
+        success: false,
+        code: 'USER_HAS_BLOTTER_RECORDS',
+        message: 'This account cannot be deleted because it is associated with a blotter record. Records must be retained for record-keeping purposes.'
+      });
     }
 
     await User.deleteOne({ _id: user._id });
@@ -1129,19 +1494,147 @@ router.post('/blotters', [
 ], authorize('manage_complaints'), async (req, res) => {
   try {
     const validationErrors = [];
-    const { title, description, location, reportedBy, defendantName, category, priority, mediationRequired, mediationNotes, mediationDate, mediationTime, defendant, defendantId, complainantId, complainantUser, incidentDate, subpoenaEnabled, subpoenaSubject, subpoenaBody, complainantEmail, defendantEmail, sendSubpoenaEmail, attachments } = req.body;
+    const {
+      title,
+      description,
+      location,
+      reportedBy,
+      defendantName,
+      defendantFirstName,
+      defendantLastName,
+      defendantAddress,
+      defendantPhoneNumber,
+      defendantRelationship,
+      defendantIdentificationDescription,
+      manualDefendantEntry,
+      isDefendantIdentityUnknown,
+      category,
+      subCategory,
+      priority,
+      mediationRequired,
+      mediationNotes,
+      mediationDate,
+      mediationTime,
+      scheduledMediationNumber,
+      defendant,
+      defendantId,
+      complainantId,
+      complainantUser,
+      incidentDate,
+      isFilingComplaintAgainstSomeone,
+      isForKpMediation,
+      earliestMediationDate,
+      subpoenaEnabled,
+      subpoenaSubject,
+      subpoenaBody,
+      complainantEmail,
+      defendantEmail,
+      sendSubpoenaEmail,
+      attachments,
+      eSignature,
+      certificationAcknowledged,
+      adminCertificationAcknowledged
+    } = req.body;
+    const hasCertificationAcknowledgement = certificationAcknowledged === true || certificationAcknowledged === 'true';
+    const hasAdminCertificationAcknowledgement = adminCertificationAcknowledged === true || adminCertificationAcknowledged === 'true';
+    const filingAgainstSomeone = isFilingComplaintAgainstSomeone === true || isFilingComplaintAgainstSomeone === 'true';
+    const defendantIdentityUnknown = isDefendantIdentityUnknown === true || isDefendantIdentityUnknown === 'true';
+    const manuallyEnteredDefendant = resolveManualDefendantEntry({
+      manualEntry: manualDefendantEntry === true || manualDefendantEntry === 'true',
+      filingAgainstSomeone,
+      hasDefendantAccount: Boolean(defendant || defendantId),
+      identityUnknown: defendantIdentityUnknown,
+      firstName: defendantFirstName,
+      lastName: defendantLastName,
+      address: defendantAddress,
+      phoneNumber: defendantPhoneNumber,
+      relationship: defendantRelationship,
+      identificationDescription: defendantIdentificationDescription
+    });
+    const kpMediationRequired = isForKpMediation === undefined
+      ? mediationRequired === 'yes'
+      : isForKpMediation === true || isForKpMediation === 'true' || isForKpMediation === 'yes';
+    const requestedEarliestDate = earliestMediationDate || (isForKpMediation === undefined ? mediationDate : null);
+    const scheduledMediationDate = requestedEarliestDate
+      ? normalizeMediationDate(requestedEarliestDate)
+      : null;
+    const parsedScheduledMediationNumber = scheduledMediationNumber === undefined
+      || scheduledMediationNumber === null
+      || scheduledMediationNumber === ''
+      ? null
+      : Number(scheduledMediationNumber);
 
     const normalizedTitle = (title || req.body.caseTitle || req.body.blotterTitle || '').trim();
     const normalizedDescription = (description || req.body.blotterDescription || '').trim();
     const normalizedLocation = (location || req.body.incidentLocation || '').trim();
     const normalizedReportedBy = (reportedBy || req.body.plaintiffName || req.body.complainantName || '').trim();
-    const normalizedDefendantName = (defendantName || '').trim();
+    const normalizedDefendantFirstName = (defendantFirstName || '').trim();
+    const normalizedDefendantLastName = (defendantLastName || '').trim();
+    const normalizedManualDefendantName = [normalizedDefendantFirstName, normalizedDefendantLastName]
+      .filter(Boolean)
+      .join(' ');
+    const normalizedProvidedDefendantName = (defendantName || '').trim();
+    const normalizedDefendantName = (
+      normalizedProvidedDefendantName
+      || normalizedManualDefendantName
+      || (defendantIdentityUnknown ? 'Unknown Defendant' : '')
+    );
+    const normalizedDefendantAddress = (defendantAddress || '').trim();
+    const normalizedDefendantPhoneNumber = (defendantPhoneNumber || '').trim();
+    const normalizedDefendantRelationship = (defendantRelationship || '').trim();
+    const normalizedDefendantIdentificationDescription = (defendantIdentificationDescription || '').trim();
+    const normalizedAttachments = normalizeBlotterAttachments(attachments);
 
     if (!normalizedTitle) validationErrors.push({ msg: 'Blotter title is required' });
     if (!normalizedDescription) validationErrors.push({ msg: 'Description is required' });
     if (!normalizedLocation) validationErrors.push({ msg: 'Location is required' });
     if (!normalizedReportedBy) validationErrors.push({ msg: 'Plaintiff name is required' });
     if (!normalizedDefendantName) validationErrors.push({ msg: 'Defendant name is required' });
+    if (!hasCertificationAcknowledgement) validationErrors.push({ msg: 'Certification must be acknowledged before submission' });
+    if (!hasAdminCertificationAcknowledgement) validationErrors.push({ msg: 'Admin certification must be acknowledged before submission' });
+    if (typeof eSignature !== 'string' || !eSignature.startsWith('data:image/svg+xml;utf8,') || eSignature.length > 50000) {
+      validationErrors.push({ msg: 'A valid eSignature is required' });
+    }
+    if (!category) validationErrors.push({ msg: 'Category is required' });
+    if (normalizedAttachments.invalidCount > 0) {
+      validationErrors.push({
+        msg: 'One or more attachments are missing a usable file URL. Upload them again before submitting.'
+      });
+    }
+    validationErrors.push(...validateManualDefendant({
+      manualEntry: manuallyEnteredDefendant,
+      filingAgainstSomeone,
+      hasDefendantAccount: Boolean(defendant || defendantId),
+      identityUnknown: defendantIdentityUnknown,
+      kpMediationRequired,
+      firstName: normalizedDefendantFirstName,
+      lastName: normalizedDefendantLastName,
+      address: normalizedDefendantAddress,
+      phoneNumber: normalizedDefendantPhoneNumber,
+      relationship: normalizedDefendantRelationship,
+      identificationDescription: normalizedDefendantIdentificationDescription
+    }).map((msg) => ({ msg })));
+    if (kpMediationRequired && !requestedEarliestDate) {
+      validationErrors.push({ msg: 'Select the mediation/conciliation date' });
+    }
+    if (requestedEarliestDate && !scheduledMediationDate) {
+      validationErrors.push({ msg: 'Mediation/conciliation date must be valid' });
+    }
+    if (kpMediationRequired && !MEDIATION_TIME_SLOTS.includes(mediationTime)) {
+      validationErrors.push({ msg: 'Select an available 9:00 AM or 1:00 PM mediation slot' });
+    }
+    if (
+      kpMediationRequired
+      && (!Number.isSafeInteger(parsedScheduledMediationNumber) || parsedScheduledMediationNumber < 1)
+    ) {
+      validationErrors.push({ msg: 'Select which mediation schedule is being set using a positive whole number' });
+    }
+    if (incidentDate && Number.isNaN(new Date(incidentDate).getTime())) {
+      validationErrors.push({ msg: 'Incident date must be a valid date' });
+    }
+    if (manualBlotterSubcategories[category] && !manualBlotterSubcategories[category].includes(subCategory)) {
+      validationErrors.push({ msg: 'Select a valid subcategory for the selected category' });
+    }
 
     if (validationErrors.length > 0) {
       return res.status(400).json({
@@ -1149,6 +1642,23 @@ router.post('/blotters', [
         message: 'Validation failed',
         errors: validationErrors
       });
+    }
+
+    if (kpMediationRequired) {
+      const conflictingBlotter = await findBookedMediationSlot(
+        Blotter,
+        scheduledMediationDate,
+        mediationTime
+      );
+
+      if (conflictingBlotter) {
+        const timeLabel = mediationTime === '09:00' ? '9:00 AM' : '1:00 PM';
+        return res.status(409).json({
+          success: false,
+          message: `The ${timeLabel} mediation slot is already booked for this date. Please choose another slot or date.`,
+          data: { caseNumber: conflictingBlotter.caseNumber }
+        });
+      }
     }
 
     const cleanComplainantEmail = normalizeEmail(complainantEmail);
@@ -1203,18 +1713,51 @@ router.post('/blotters', [
     // Create blotter record
     const blotterData = {
       caseNumber,
+      title: normalizedTitle,
       complainant: selectedComplainant
         ? `${selectedComplainant.firstName || ''} ${selectedComplainant.lastName || ''}`.trim() || normalizedReportedBy
         : normalizedReportedBy,
       respondent: selectedDefendant
         ? `${selectedDefendant.firstName || ''} ${selectedDefendant.lastName || ''}`.trim() || normalizedDefendantName
         : normalizedDefendantName,
+      respondentName: manuallyEnteredDefendant ? normalizedDefendantName : '',
+      respondentFirstName: manuallyEnteredDefendant ? normalizedDefendantFirstName : '',
+      respondentLastName: manuallyEnteredDefendant ? normalizedDefendantLastName : '',
+      respondentRelationship: manuallyEnteredDefendant ? normalizedDefendantRelationship : '',
+      respondentAddress: manuallyEnteredDefendant ? normalizedDefendantAddress : '',
+      respondentContactNumber: manuallyEnteredDefendant ? normalizedDefendantPhoneNumber : '',
+      respondentIdentificationDescription: defendantIdentityUnknown
+        ? normalizedDefendantIdentificationDescription
+        : '',
+      isDefendantManuallyEntered: manuallyEnteredDefendant,
+      isDefendantIdentityUnknown: defendantIdentityUnknown,
       description: normalizedDescription,
       location: normalizedLocation,
-      status: mediationRequired === 'no' ? 'ongoing-no-mediation' : 'ongoing',
+      incidentDate: incidentDate ? new Date(incidentDate) : null,
+      isFilingComplaintAgainstSomeone: filingAgainstSomeone,
+      isForKpMediation: kpMediationRequired,
+      earliestMediationDate: scheduledMediationDate,
+      firstMediationScheduledDate: kpMediationRequired ? scheduledMediationDate : null,
+      dateOfMeeting: kpMediationRequired ? scheduledMediationDate : undefined,
+      mediationTime: kpMediationRequired ? mediationTime : undefined,
+      scheduledMediationNumber: kpMediationRequired ? parsedScheduledMediationNumber : undefined,
+      category: category || '',
+      subCategory: subCategory || '',
+      status: kpMediationRequired ? 'ongoing' : 'ongoing-no-mediation',
       caseType: 'regular',
       notes: mediationNotes || '',
-      dateOfMeeting: mediationDate ? new Date(mediationDate) : undefined,
+      eSignature,
+      certificationAcknowledged: hasCertificationAcknowledgement,
+      certificationAcknowledgedAt: hasCertificationAcknowledgement ? new Date() : null,
+      adminCertificationAcknowledged: hasAdminCertificationAcknowledgement,
+      adminCertificationAcknowledgedAt: hasAdminCertificationAcknowledgement ? new Date() : null,
+      activityHistory: [{
+        action: 'Blotter logged',
+        status: kpMediationRequired ? 'ongoing' : 'ongoing-no-mediation',
+        details: 'Created through Log a Blotter',
+        actorName: [req.admin?.firstName, req.admin?.lastName].filter(Boolean).join(' ') || 'Admin',
+        createdAt: new Date()
+      }],
       createdBy: req.admin._id
     };
 
@@ -1226,25 +1769,8 @@ router.post('/blotters', [
       blotterData.defendantUser = selectedDefendant._id;
     }
 
-    if (Array.isArray(attachments) && attachments.length > 0) {
-      blotterData.attachments = attachments
-        .filter((item) => {
-          const attachmentUrl = item?.url || item?.secure_url || item?.secureUrl || item?.path;
-          return !!attachmentUrl;
-        })
-        .map((item) => {
-          const attachmentUrl = item?.url || item?.secure_url || item?.secureUrl || item?.path;
-          const resourceType = item?.resourceType || item?.resource_type;
-
-          return {
-            filename: item.filename || item.originalName || item.originalname || 'attachment',
-            url: attachmentUrl,
-            resourceType: resourceType === 'video' ? 'video' : 'image',
-            format: item.format,
-            size: item.size || item.bytes,
-            uploadedAt: item.uploadedAt ? new Date(item.uploadedAt) : new Date()
-          };
-        });
+    if (normalizedAttachments.attachments.length > 0) {
+      blotterData.attachments = normalizedAttachments.attachments;
     }
 
     if (subpoenaEnabled) {
@@ -1275,6 +1801,10 @@ router.post('/blotters', [
     let subpoenaEmailResult = null;
     if (subpoenaEnabled && sendSubpoenaEmail) {
       const recipients = [cleanComplainantEmail, cleanDefendantEmail].filter(Boolean);
+      const recipientTypes = [
+        ...(cleanComplainantEmail ? ['complainant'] : []),
+        ...(cleanDefendantEmail ? ['defendant'] : [])
+      ];
 
       if (recipients.length === 0) {
         subpoenaEmailResult = {
@@ -1299,7 +1829,20 @@ router.post('/blotters', [
               html: `<pre style="font-family: Arial, sans-serif; white-space: pre-wrap;">${(subpoenaBody || '').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</pre>`
             });
 
-            // Store generated subpoena document as an attachment (upload HTML as raw document)
+            const sentAt = new Date();
+            const documentRecord = {
+              filename: `${caseNumber}_subpoena.html`,
+              resourceType: 'document',
+              documentType: 'subpoena',
+              subject: subpoenaSubject || `Subpoena Notice - ${caseNumber}`,
+              body: subpoenaBody || '',
+              sentTo: recipients,
+              recipientTypes,
+              sentAt,
+              archiveStatus: 'unavailable'
+            };
+
+            // Archive a downloadable copy when Cloudinary is available.
             try {
               const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"><title>Subpoena - ${caseNumber}</title></head><body>${(subpoenaBody || '').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>')}</body></html>`;
               
@@ -1329,36 +1872,41 @@ router.post('/blotters', [
                   size: uploadResult.bytes || uploadResult.size || 0,
                   uploadedAt: new Date()
                 });
-                blotter.generatedDocuments = Array.isArray(blotter.generatedDocuments) ? blotter.generatedDocuments : [];
-                blotter.generatedDocuments.push({
-                  filename: `${caseNumber}_subpoena.html`,
+                Object.assign(documentRecord, {
                   url: uploadResult.secure_url,
-                  resourceType: 'document',
-                  documentType: 'subpoena',
-                  subject: subpoenaSubject || `Subpoena Notice - ${caseNumber}`,
-                  body: subpoenaBody || '',
-                  sentTo: recipients,
                   format: uploadResult.format || 'html',
                   size: uploadResult.bytes || uploadResult.size || 0,
-                  uploadedAt: new Date()
+                  uploadedAt: new Date(),
+                  archiveStatus: 'archived'
                 });
-                await blotter.save();
               }
             } catch (uploadErr) {
               console.error('Failed to upload subpoena document to Cloudinary:', uploadErr);
             }
+            blotter.generatedDocuments = Array.isArray(blotter.generatedDocuments) ? blotter.generatedDocuments : [];
+            blotter.generatedDocuments.push(documentRecord);
 
             blotter.subpoena = {
               ...(blotter.subpoena || {}),
-              sentAt: new Date(),
+              sentAt,
               sentTo: recipients,
+              recipientTypes,
               sendError: undefined
             };
+            blotter.activityHistory = Array.isArray(blotter.activityHistory) ? blotter.activityHistory : [];
+            blotter.activityHistory.push({
+              action: 'Subpoena sent by email',
+              status: blotter.status,
+              details: `Sent to ${recipients.length} recipient(s).`,
+              actorName: [req.admin?.firstName, req.admin?.lastName].filter(Boolean).join(' ') || 'Admin',
+              createdAt: new Date()
+            });
             await blotter.save();
 
             subpoenaEmailResult = {
               success: true,
-              recipients
+              recipients,
+              documentArchived: documentRecord.archiveStatus === 'archived'
             };
           } catch (mailError) {
             blotter.subpoena = {
@@ -1381,7 +1929,8 @@ router.post('/blotters', [
     // This simplifies the process and avoids data consistency issues
 
     await blotter.populate('createdBy', 'firstName lastName');
-    await blotter.populate('defendantUser', 'firstName middleName lastName email phoneNumber address');
+    await blotter.populate('complainantUser', 'firstName middleName lastName email phoneNumber address isVerified verificationStatus');
+    await blotter.populate('defendantUser', 'firstName middleName lastName email phoneNumber address isVerified verificationStatus');
 
     res.status(201).json({
       success: true,
@@ -1460,7 +2009,13 @@ router.post('/mail-settings',
         updatedBy: req.admin._id
       });
 
-      res.json(result);
+      res.json({
+        success: true,
+        message: 'Mail settings saved successfully',
+        data: {
+          settings: await getMailSettingsResponse()
+        }
+      });
     } catch (error) {
       console.error('Save mail settings error:', error);
       res.status(500).json({

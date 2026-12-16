@@ -1,37 +1,45 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  Table, 
-  Card, 
-  Avatar,
-  Button, 
-  Space, 
-  Tag, 
-  Modal, 
-  Form, 
-  Input, 
-  Upload,
-  message,
-  Typography,
-  Row,
-  Col,
-  Statistic,
-  Spin
-} from 'antd';
-import { 
-  UserOutlined, 
-  EyeOutlined,
-  EditOutlined, 
-  DeleteOutlined,
-  CameraOutlined,
-  UploadOutlined,
-  LockOutlined,
-  UnlockOutlined,
-  CheckCircleOutlined,
-  PlusOutlined
+import {
+    CameraOutlined,
+    CheckCircleOutlined,
+    DeleteOutlined,
+    EditOutlined,
+    EyeOutlined,
+    LinkOutlined,
+    LockOutlined,
+    PlusOutlined,
+    UnlockOutlined,
+    UploadOutlined,
+    UserOutlined
 } from '@ant-design/icons';
-import { adminAPI } from '../services/api';
+import {
+    Avatar,
+    Button,
+    Card,
+    Col,
+    DatePicker,
+    Form,
+    Input,
+    message,
+    Modal,
+    Row,
+    Space,
+    Spin,
+    Statistic,
+    Table,
+    Tag,
+    Typography,
+    Upload
+} from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useRef, useState } from 'react';
+import api, { adminAPI } from '../services/api';
+import VerifiedBadge from './VerifiedBadge';
 
 const { Title, Text } = Typography;
+const resolveApiAssetUrl = (url) => {
+  if (!url || /^https?:\/\//i.test(url)) return url;
+  return new URL(url, api.defaults.baseURL).toString();
+};
 
 const UserManagement = () => {
   const [users, setUsers] = useState([]);
@@ -46,6 +54,11 @@ const UserManagement = () => {
   const [selectedUser, setSelectedUser] = useState(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [viewModalVisible, setViewModalVisible] = useState(false);
+  const [authenticatorLinked, setAuthenticatorLinked] = useState(null);
+  const [authenticatorStatusLoading, setAuthenticatorStatusLoading] = useState(false);
+  const [unlinkAuthenticatorModalVisible, setUnlinkAuthenticatorModalVisible] = useState(false);
+  const [unlinkAuthenticatorOtp, setUnlinkAuthenticatorOtp] = useState('');
+  const [unlinkAuthenticatorLoading, setUnlinkAuthenticatorLoading] = useState(false);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [resetPasswordModalVisible, setResetPasswordModalVisible] = useState(false);
   const [hardDeleteModalVisible, setHardDeleteModalVisible] = useState(false);
@@ -54,8 +67,12 @@ const UserManagement = () => {
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
   const [createLoading, setCreateLoading] = useState(false);
   const [profilePictureUrl, setProfilePictureUrl] = useState('');
+  const [idDocumentUrl, setIdDocumentUrl] = useState('');
   const [editProfilePictureUrl, setEditProfilePictureUrl] = useState('');
+  const [editIdDocumentUrl, setEditIdDocumentUrl] = useState('');
   const [profileUploading, setProfileUploading] = useState(false);
+  const [idUploading, setIdUploading] = useState(false);
+  const [editIdUploading, setEditIdUploading] = useState(false);
   const [cameraModalVisible, setCameraModalVisible] = useState(false);
   const [cameraTarget, setCameraTarget] = useState('create');
   const [form] = Form.useForm();
@@ -64,6 +81,7 @@ const UserManagement = () => {
   const [stats, setStats] = useState({});
   const cameraVideoRef = useRef(null);
   const cameraStreamRef = useRef(null);
+  const authenticatorStatusRequestIdRef = useRef(0);
 
   useEffect(() => {
     loadUsers({ page: 1 });
@@ -91,7 +109,8 @@ const UserManagement = () => {
         page,
         limit: pageSize,
         search: normalizedSearch || undefined,
-        filterType: userSection === 'recently-deleted' ? 'recently-deleted' : 'active'
+        filterType: userSection === 'recently-deleted' ? 'recently-deleted' : 'active',
+        verificationStatus: 'verified'
       });
 
       if (response.data.success) {
@@ -129,6 +148,9 @@ const UserManagement = () => {
       const response = await adminAPI.updateUserStatus(userId, { isActive });
       if (response.data.success) {
         message.success(`User ${isActive ? 'activated' : 'deactivated'} successfully`);
+        setSelectedUser((user) => (
+          user?._id === userId ? { ...user, isActive } : user
+        ));
         loadUsers();
         loadStats();
       }
@@ -140,10 +162,13 @@ const UserManagement = () => {
   const handleEditUser = (user) => {
     setSelectedUser(user);
     setEditProfilePictureUrl(user.profilePicture || '');
+    setEditIdDocumentUrl(user.idDocumentUrl || '');
     form.setFieldsValue({
       firstName: user.firstName,
       middleName: user.middleName,
       lastName: user.lastName,
+      dateOfBirth: user.dateOfBirth ? dayjs(user.dateOfBirth) : null,
+      occupation: user.occupation || '',
       email: user.email,
       phoneNumber: user.phoneNumber,
       street: user.address?.street,
@@ -157,9 +182,75 @@ const UserManagement = () => {
     setModalVisible(true);
   };
 
-  const handleViewUser = (user) => {
+  const handleViewUser = async (user) => {
+    const requestId = authenticatorStatusRequestIdRef.current + 1;
+    authenticatorStatusRequestIdRef.current = requestId;
     setSelectedUser(user);
     setViewModalVisible(true);
+    setAuthenticatorLinked(null);
+    setAuthenticatorStatusLoading(false);
+
+    if (userSection === 'recently-deleted' || user.isDeleted) {
+      return;
+    }
+
+    setAuthenticatorStatusLoading(true);
+    try {
+      const response = await adminAPI.getUserAuthenticatorStatus(user._id);
+      if (!response.data?.success || typeof response.data?.data?.isLinked !== 'boolean') {
+        throw new Error(response.data?.message || 'Unable to load authenticator status');
+      }
+      if (authenticatorStatusRequestIdRef.current === requestId) {
+        setAuthenticatorLinked(response.data.data.isLinked);
+      }
+    } catch (error) {
+      console.error('Failed to load user authenticator status:', error);
+      if (authenticatorStatusRequestIdRef.current === requestId) {
+        message.error(error.response?.data?.message || error.message || 'Failed to load authenticator status');
+      }
+    } finally {
+      if (authenticatorStatusRequestIdRef.current === requestId) {
+        setAuthenticatorStatusLoading(false);
+      }
+    }
+  };
+
+  const handleCloseViewUser = () => {
+    authenticatorStatusRequestIdRef.current += 1;
+    setViewModalVisible(false);
+    setSelectedUser(null);
+    setAuthenticatorLinked(null);
+    setAuthenticatorStatusLoading(false);
+  };
+
+  const handleUnlinkAuthenticator = async () => {
+    if (!selectedUser?._id) {
+      message.error('No user selected');
+      return;
+    }
+    if (!/^\d{6}$/.test(unlinkAuthenticatorOtp)) {
+      message.error('Please enter your 6-digit authenticator code');
+      return;
+    }
+
+    try {
+      setUnlinkAuthenticatorLoading(true);
+      const response = await adminAPI.unlinkUserAuthenticator(selectedUser._id, {
+        otp: unlinkAuthenticatorOtp
+      });
+      if (!response.data?.success) {
+        throw new Error(response.data?.message || 'Failed to unlink authenticator');
+      }
+
+      setAuthenticatorLinked(false);
+      setUnlinkAuthenticatorModalVisible(false);
+      setUnlinkAuthenticatorOtp('');
+      message.success(response.data.message || 'Authenticator unlinked successfully');
+    } catch (error) {
+      message.error(error.response?.data?.message || error.message || 'Failed to unlink authenticator');
+    } finally {
+      setUnlinkAuthenticatorLoading(false);
+    }
   };
 
   const handleUpdateUser = async (values) => {
@@ -168,6 +259,8 @@ const UserManagement = () => {
         firstName: values.firstName,
         middleName: values.middleName,
         lastName: values.lastName,
+        dateOfBirth: values.dateOfBirth?.format('YYYY-MM-DD') || '',
+        occupation: values.occupation || '',
         email: values.email,
         phoneNumber: values.phoneNumber,
         address: {
@@ -178,7 +271,8 @@ const UserManagement = () => {
           province: values.province,
           zipCode: values.zipCode
         },
-        profilePicture: editProfilePictureUrl || null
+        profilePicture: editProfilePictureUrl || null,
+        idDocumentUrl: editIdDocumentUrl || null
       };
 
       if (values.password) {
@@ -192,6 +286,7 @@ const UserManagement = () => {
         loadUsers();
         setSelectedUser(null);
         setEditProfilePictureUrl('');
+        setEditIdDocumentUrl('');
         form.resetFields();
       }
     } catch (error) {
@@ -200,6 +295,11 @@ const UserManagement = () => {
   };
 
   const handleCreateUser = async (values) => {
+    if (!idDocumentUrl) {
+      message.error('Please attach a valid ID');
+      return;
+    }
+
     try {
       setCreateLoading(true);
 
@@ -207,6 +307,8 @@ const UserManagement = () => {
         firstName: values.firstName,
         middleName: values.middleName,
         lastName: values.lastName,
+        dateOfBirth: values.dateOfBirth?.format('YYYY-MM-DD') || '',
+        occupation: values.occupation || '',
         phoneNumber: values.phoneNumber,
         email: values.email,
         password: values.password,
@@ -215,25 +317,26 @@ const UserManagement = () => {
           purok: values.purok,
           barangay: values.barangay,
           city: values.city,
-          province: values.province,
-          zipCode: values.zipCode
+          province: values.province
         },
-        profilePicture: profilePictureUrl || undefined
+        profilePicture: profilePictureUrl || undefined,
+        idDocumentUrl
       };
 
       const response = await adminAPI.createUser(payload);
       if (response.data.success) {
-        message.success('Citizen user created successfully');
+        message.success('Resident information created and verified');
         setCreateModalVisible(false);
         createForm.resetFields();
         setProfilePictureUrl('');
+        setIdDocumentUrl('');
         loadUsers();
         loadStats();
       } else {
-        message.error(response.data.message || 'Failed to create citizen user');
+        message.error(response.data.message || 'Failed to create resident information');
       }
     } catch (error) {
-      message.error(error.response?.data?.message || 'Failed to create citizen user');
+      message.error(error.response?.data?.message || 'Failed to create resident information');
     } finally {
       setCreateLoading(false);
     }
@@ -269,6 +372,32 @@ const UserManagement = () => {
       message.error(error.response?.data?.message || error.message || 'Failed to upload profile picture');
     } finally {
       setProfileUploading(false);
+    }
+  };
+
+  const uploadIdDocumentFile = async (file, target = 'create') => {
+    const setUploading = target === 'edit' ? setEditIdUploading : setIdUploading;
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('image', file, file.name || 'resident-valid-id.jpg');
+
+      const response = await adminAPI.uploadSingleImage(formData);
+      const imageUrl = response.data?.data?.image?.url;
+      if (!imageUrl) {
+        throw new Error('No ID image URL returned from upload');
+      }
+
+      if (target === 'edit') {
+        setEditIdDocumentUrl(imageUrl);
+      } else {
+        setIdDocumentUrl(imageUrl);
+      }
+      message.success('Valid ID attached');
+    } catch (error) {
+      message.error(error.response?.data?.message || error.message || 'Failed to upload valid ID');
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -318,10 +447,25 @@ const UserManagement = () => {
     }, 'image/jpeg', 0.9);
   };
 
+  const showDeleteError = (error) => {
+    const response = error.response?.data;
+    if (response?.code === 'USER_HAS_BLOTTER_RECORDS') {
+      Modal.error({
+        title: 'Account cannot be deleted',
+        content: response.message || 'This account has blotter records that must be retained for record-keeping purposes.',
+        width: 900
+      });
+      return;
+    }
+
+    message.error(response?.message || 'Failed to delete user');
+  };
+
   const handleDeleteUser = (userId) => {
     Modal.confirm({
       title: 'Are you sure you want to delete this user?',
-      content: 'This action cannot be undone.',
+      content: 'Accounts connected to any blotter record cannot be deleted for record-keeping purposes.',
+      width: 900,
       okText: 'Yes',
       okType: 'danger',
       cancelText: 'No',
@@ -330,11 +474,12 @@ const UserManagement = () => {
           const response = await adminAPI.deleteUser(userId);
           if (response.data.success) {
             message.success('User deleted successfully');
+            handleCloseViewUser();
             loadUsers();
             loadStats();
           }
         } catch (error) {
-          message.error('Failed to delete user');
+          showDeleteError(error);
         }
       },
     });
@@ -406,7 +551,12 @@ const UserManagement = () => {
       title: 'Name',
       dataIndex: 'name',
       key: 'name',
-      render: (_, record) => `${record.firstName} ${record.lastName}`,
+      render: (_, record) => (
+        <Space>
+          <span>{record.firstName} {record.lastName}</span>
+          <VerifiedBadge user={record} />
+        </Space>
+      ),
     },
     {
       title: 'Email',
@@ -417,12 +567,6 @@ const UserManagement = () => {
       title: 'Phone',
       dataIndex: 'phoneNumber',
       key: 'phoneNumber',
-    },
-    {
-      title: 'Barangay',
-      dataIndex: ['address', 'barangay'],
-      key: 'barangay',
-      render: (_, record) => record.address?.barangay || 'N/A',
     },
     {
       title: 'Status',
@@ -442,12 +586,6 @@ const UserManagement = () => {
       responsive: ['md'],
     },
     {
-      title: 'Joined',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      render: (date) => new Date(date).toLocaleDateString(),
-    },
-    {
       title: 'Actions',
       key: 'actions',
       render: (_, record) => (
@@ -460,42 +598,6 @@ const UserManagement = () => {
           >
             View
           </Button>
-          {userSection !== 'recently-deleted' && (
-            <>
-              <Button
-                type="link"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => handleEditUser(record)}
-              >
-                Edit
-              </Button>
-              <Button
-                type={record.isActive ? 'default' : 'primary'}
-                size="small"
-                icon={record.isActive ? <LockOutlined /> : <UnlockOutlined />}
-                onClick={() => handleStatusToggle(record._id, !record.isActive)}
-              >
-                {record.isActive ? 'Deactivate' : 'Activate'}
-              </Button>
-              <Button
-                type="default"
-                size="small"
-                onClick={() => handleOpenResetPassword(record)}
-              >
-                Reset Password
-              </Button>
-              <Button
-                type="link"
-                danger
-                size="small"
-                icon={<DeleteOutlined />}
-                onClick={() => handleDeleteUser(record._id)}
-              >
-                Delete
-              </Button>
-            </>
-          )}
           {userSection === 'recently-deleted' && (
             <>
               <Button
@@ -546,10 +648,11 @@ const UserManagement = () => {
           onClick={() => {
             createForm.resetFields();
             setProfilePictureUrl('');
+            setIdDocumentUrl('');
             setCreateModalVisible(true);
           }}
         >
-          Add New Citizen
+          Add a new Resident information
         </Button>
       </div>
       
@@ -659,12 +762,13 @@ const UserManagement = () => {
       </Card>
 
       <Modal
-        title="Edit User"
+        title="Update Resident information"
         open={modalVisible}
         onCancel={() => {
           setModalVisible(false);
           setSelectedUser(null);
           setEditProfilePictureUrl('');
+          setEditIdDocumentUrl('');
           form.resetFields();
         }}
         footer={[
@@ -672,6 +776,7 @@ const UserManagement = () => {
             setModalVisible(false);
             setSelectedUser(null);
             setEditProfilePictureUrl('');
+            setEditIdDocumentUrl('');
             form.resetFields();
           }}>
             Cancel
@@ -680,7 +785,7 @@ const UserManagement = () => {
             Update
           </Button>,
         ]}
-        width={720}
+        width={900}
       >
         <Form
           form={form}
@@ -708,7 +813,7 @@ const UserManagement = () => {
 
               {editProfilePictureUrl && (
                 <img
-                  src={editProfilePictureUrl}
+                  src={resolveApiAssetUrl(editProfilePictureUrl)}
                   alt="Profile Preview"
                   style={{ width: 72, height: 72, borderRadius: '50%', objectFit: 'cover', border: '1px solid #f0f0f0' }}
                 />
@@ -747,6 +852,24 @@ const UserManagement = () => {
 
           <Row gutter={16}>
             <Col span={12}>
+              <Form.Item name="dateOfBirth" label="Date of Birth">
+                <DatePicker
+                  style={{ width: '100%' }}
+                  format="YYYY-MM-DD"
+                  placeholder="Select date of birth"
+                  disabledDate={(date) => date && date.valueOf() > Date.now()}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="occupation" label="Occupation">
+                <Input maxLength={100} />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Row gutter={16}>
+            <Col span={12}>
               <Form.Item
                 name="phoneNumber"
                 label="Phone Number"
@@ -765,6 +888,30 @@ const UserManagement = () => {
               </Form.Item>
             </Col>
           </Row>
+
+          <Form.Item label="Valid ID">
+            <Space direction="vertical" size={8}>
+              <Upload
+                showUploadList={false}
+                accept="image/*"
+                beforeUpload={(file) => {
+                  uploadIdDocumentFile(file, 'edit');
+                  return false;
+                }}
+              >
+                <Button icon={<UploadOutlined />} loading={editIdUploading}>
+                  {editIdDocumentUrl ? 'Replace ID' : 'Upload ID'}
+                </Button>
+              </Upload>
+              {editIdDocumentUrl ? (
+                <img
+                  src={resolveApiAssetUrl(editIdDocumentUrl)}
+                  alt="Resident ID preview"
+                  style={{ maxWidth: 240, maxHeight: 140, objectFit: 'contain', border: '1px solid #f0f0f0' }}
+                />
+              ) : <Text type="secondary">No ID image attached</Text>}
+            </Space>
+          </Form.Item>
 
           <Form.Item
             name="password"
@@ -821,13 +968,11 @@ const UserManagement = () => {
         onCancel={() => {
           setResetPasswordModalVisible(false);
           resetPasswordForm.resetFields();
-          setSelectedUser(null);
         }}
         footer={[
           <Button key="cancel" onClick={() => {
             setResetPasswordModalVisible(false);
             resetPasswordForm.resetFields();
-            setSelectedUser(null);
           }}>
             Cancel
           </Button>,
@@ -835,6 +980,7 @@ const UserManagement = () => {
             Reset Password
           </Button>
         ]}
+        width={900}
       >
         <p style={{ marginBottom: 12 }}>
           Reset password for <strong>{selectedUser?.email || 'selected user'}</strong>.
@@ -913,12 +1059,13 @@ const UserManagement = () => {
                 message.error(response.data.message || 'Failed to permanently delete user');
               }
             } catch (error) {
-              message.error(error.response?.data?.message || error.message || 'Failed to permanently delete user');
+              showDeleteError(error);
             } finally {
               setHardDeleting(false);
             }
           }}>Permanently Delete</Button>
         ]}
+        width={900}
       >
         <div>
           <p>Type your admin password to confirm permanent deletion of <strong>{selectedUser?.email}</strong>. This action cannot be undone.</p>
@@ -927,31 +1074,31 @@ const UserManagement = () => {
       </Modal>
 
       <Modal
-        title="User Details"
+        title="Resident Details"
         open={viewModalVisible}
-        onCancel={() => {
-          setViewModalVisible(false);
-          setSelectedUser(null);
-        }}
+        onCancel={handleCloseViewUser}
         footer={[
-          <Button key="close" onClick={() => {
-            setViewModalVisible(false);
-            setSelectedUser(null);
-          }}>
+          <Button key="close" onClick={handleCloseViewUser}>
             Close
           </Button>
         ]}
+        width={900}
       >
         {selectedUser && (
           <div>
             <div style={{ textAlign: 'center', marginBottom: 16 }}>
               <Avatar
                 size={88}
-                src={selectedUser.profilePicture || undefined}
+                src={resolveApiAssetUrl(selectedUser.profilePicture) || undefined}
                 icon={<UserOutlined />}
               />
             </div>
-            <p><strong>Name:</strong> {selectedUser.firstName} {selectedUser.middleName ? `${selectedUser.middleName} ` : ''}{selectedUser.lastName}</p>
+            <p>
+              <strong>Name:</strong> {selectedUser.firstName} {selectedUser.middleName ? `${selectedUser.middleName} ` : ''}{selectedUser.lastName}
+              <VerifiedBadge user={selectedUser} />
+            </p>
+            <p><strong>Date of Birth:</strong> {selectedUser.dateOfBirth ? new Date(selectedUser.dateOfBirth).toLocaleDateString() : 'N/A'}</p>
+            <p><strong>Occupation:</strong> {selectedUser.occupation || 'N/A'}</p>
             <p><strong>Email:</strong> {selectedUser.email || 'N/A'}</p>
             <p><strong>Phone:</strong> {selectedUser.phoneNumber || 'N/A'}</p>
             <p><strong>Street:</strong> {selectedUser.address?.street || 'N/A'}</p>
@@ -960,6 +1107,30 @@ const UserManagement = () => {
             <p><strong>City:</strong> {selectedUser.address?.city || 'N/A'}</p>
             <p><strong>Province:</strong> {selectedUser.address?.province || 'N/A'}</p>
             <p><strong>Zip Code:</strong> {selectedUser.address?.zipCode || 'N/A'}</p>
+            <p><strong>Verification:</strong> {selectedUser.verificationStatus || (selectedUser.isVerified ? 'verified' : 'pending')}</p>
+            <p><strong>Verified At:</strong> {selectedUser.verifiedAt ? new Date(selectedUser.verifiedAt).toLocaleString() : 'N/A'}</p>
+            {!selectedUser.isDeleted && userSection !== 'recently-deleted' && (
+              <p>
+                <strong>Authenticator:</strong>{' '}
+                {authenticatorStatusLoading
+                  ? <Spin size="small" />
+                  : authenticatorLinked === null
+                    ? <Tag color="default">Status unavailable</Tag>
+                    : (
+                      <Tag color={authenticatorLinked ? 'green' : 'default'}>
+                        {authenticatorLinked ? 'Linked' : 'Not linked'}
+                      </Tag>
+                    )}
+              </p>
+            )}
+            <p><strong>Valid ID:</strong></p>
+            {selectedUser.idDocumentUrl ? (
+              <img
+                src={resolveApiAssetUrl(selectedUser.idDocumentUrl)}
+                alt="Resident identification document"
+                style={{ display: 'block', maxWidth: '100%', maxHeight: 320, objectFit: 'contain', border: '1px solid #f0f0f0', marginBottom: 16 }}
+              />
+            ) : <p>No ID image attached</p>}
             <p>
               <strong>Status:</strong>{' '}
               <Tag color={selectedUser.isDeleted ? 'red' : (selectedUser.isActive ? 'green' : 'orange')}>
@@ -972,21 +1143,115 @@ const UserManagement = () => {
             )}
           </div>
         )}
+        {selectedUser && !selectedUser.isDeleted && userSection !== 'recently-deleted' && (
+          <Space wrap style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #f0f0f0' }}>
+            <Button
+              type="primary"
+              icon={<EditOutlined />}
+              onClick={() => {
+                handleCloseViewUser();
+                handleEditUser(selectedUser);
+              }}
+            >
+              Edit
+            </Button>
+            <Button
+              icon={selectedUser.isActive ? <LockOutlined /> : <UnlockOutlined />}
+              onClick={() => handleStatusToggle(selectedUser._id, !selectedUser.isActive)}
+            >
+              {selectedUser.isActive ? 'Deactivate' : 'Activate'}
+            </Button>
+            <Button onClick={() => handleOpenResetPassword(selectedUser)}>
+              Reset Password
+            </Button>
+            {authenticatorLinked && (
+              <Button
+                danger
+                icon={<LinkOutlined />}
+                onClick={() => {
+                  setUnlinkAuthenticatorOtp('');
+                  setUnlinkAuthenticatorModalVisible(true);
+                }}
+              >
+                Unlink Authenticator
+              </Button>
+            )}
+            <Button
+              danger
+              icon={<DeleteOutlined />}
+              onClick={() => handleDeleteUser(selectedUser._id)}
+            >
+              Delete
+            </Button>
+          </Space>
+        )}
       </Modal>
 
       <Modal
-        title="Add New Citizen User"
+        title="Unlink Authenticator"
+        open={unlinkAuthenticatorModalVisible}
+        onCancel={() => {
+          if (!unlinkAuthenticatorLoading) {
+            setUnlinkAuthenticatorModalVisible(false);
+            setUnlinkAuthenticatorOtp('');
+          }
+        }}
+        footer={[
+          <Button
+            key="cancel"
+            disabled={unlinkAuthenticatorLoading}
+            onClick={() => {
+              setUnlinkAuthenticatorModalVisible(false);
+              setUnlinkAuthenticatorOtp('');
+            }}
+          >
+            Cancel
+          </Button>,
+          <Button
+            key="unlink"
+            type="primary"
+            danger
+            loading={unlinkAuthenticatorLoading}
+            disabled={!/^\d{6}$/.test(unlinkAuthenticatorOtp)}
+            onClick={handleUnlinkAuthenticator}
+          >
+            Unlink Authenticator
+          </Button>
+        ]}
+        width={520}
+      >
+        <p>
+          This will disconnect the authenticator from <strong>{selectedUser?.email}</strong>.
+          The user will need to set up an authenticator again at their next sign-in.
+        </p>
+        <Form layout="vertical">
+          <Form.Item label="Your Authenticator Code" required>
+            <Input
+              value={unlinkAuthenticatorOtp}
+              onChange={(event) => setUnlinkAuthenticatorOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="Enter your 6-digit code"
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="Add a new Resident information"
         open={createModalVisible}
         onCancel={() => {
           setCreateModalVisible(false);
           createForm.resetFields();
           setProfilePictureUrl('');
+          setIdDocumentUrl('');
         }}
         footer={[
           <Button key="cancel" onClick={() => {
             setCreateModalVisible(false);
             createForm.resetFields();
             setProfilePictureUrl('');
+            setIdDocumentUrl('');
           }}>
             Cancel
           </Button>,
@@ -994,7 +1259,7 @@ const UserManagement = () => {
             Create User
           </Button>
         ]}
-        width={720}
+        width={900}
       >
         <Form
           form={createForm}
@@ -1022,7 +1287,7 @@ const UserManagement = () => {
 
               {profilePictureUrl && (
                 <img
-                  src={profilePictureUrl}
+                  src={resolveApiAssetUrl(profilePictureUrl)}
                   alt="Profile Preview"
                   style={{ width: 72, height: 72, borderRadius: '50%', objectFit: 'cover', border: '1px solid #f0f0f0' }}
                 />
@@ -1055,6 +1320,24 @@ const UserManagement = () => {
                 rules={[{ required: true, message: 'Please input last name' }]}
               >
                 <Input placeholder="Dela Cruz" />
+              </Form.Item>
+            </Col>
+          </Row>
+
+          <Row gutter={16}>
+            <Col span={12}>
+              <Form.Item name="dateOfBirth" label="Date of Birth">
+                <DatePicker
+                  style={{ width: '100%' }}
+                  format="YYYY-MM-DD"
+                  placeholder="Select date of birth"
+                  disabledDate={(date) => date && date.valueOf() > Date.now()}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={12}>
+              <Form.Item name="occupation" label="Occupation">
+                <Input maxLength={100} placeholder="Occupation" />
               </Form.Item>
             </Col>
           </Row>
@@ -1142,15 +1425,34 @@ const UserManagement = () => {
                 <Input placeholder="Province" />
               </Form.Item>
             </Col>
-            <Col span={12}>
-              <Form.Item
-                name="zipCode"
-                label="Zip Code"
-              >
-                <Input placeholder="Zip Code" />
-              </Form.Item>
-            </Col>
           </Row>
+
+          <Form.Item label="Attach Valid ID *" required>
+            <Space direction="vertical" size={8}>
+              <Upload
+                showUploadList={false}
+                accept="image/*"
+                beforeUpload={(file) => {
+                  uploadIdDocumentFile(file);
+                  return false;
+                }}
+              >
+                <Button icon={<UploadOutlined />} loading={idUploading}>
+                  {idDocumentUrl ? 'Replace ID' : 'Upload ID'}
+                </Button>
+              </Upload>
+              <Text type={idDocumentUrl ? 'success' : 'secondary'}>
+                {idDocumentUrl ? 'Valid ID attached' : 'A valid ID is required to create this verified resident account.'}
+              </Text>
+              {idDocumentUrl && (
+                <img
+                  src={resolveApiAssetUrl(idDocumentUrl)}
+                  alt="Resident ID preview"
+                  style={{ maxWidth: 240, maxHeight: 140, objectFit: 'contain', border: '1px solid #f0f0f0' }}
+                />
+              )}
+            </Space>
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -1175,6 +1477,7 @@ const UserManagement = () => {
             Capture
           </Button>
         ]}
+        width={900}
       >
         <video
           ref={cameraVideoRef}

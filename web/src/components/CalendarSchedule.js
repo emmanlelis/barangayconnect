@@ -1,17 +1,19 @@
-import React, { useState, useEffect } from 'react';
-import { Card, Typography, Badge, List, Empty, Tag, Spin, Row, Col, Button, Space, Select, message } from 'antd';
-import { CalendarOutlined, ClockCircleOutlined, FileTextOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { adminAPI } from '../services/api';
+import { ArrowRightOutlined, CalendarOutlined, ClockCircleOutlined, FileTextOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { Badge, Button, Card, Col, Empty, List, Row, Space, Spin, Tag, Typography, message } from 'antd';
 import moment from 'moment';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { adminAPI } from '../services/api';
+import VerifiedBadge from './VerifiedBadge';
 
 const { Title, Text } = Typography;
 
 const CalendarSchedule = () => {
+  const navigate = useNavigate();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [currentDate, setCurrentDate] = useState(moment());
   const [filteredEvents, setFilteredEvents] = useState([]);
-  const [priorityFilter, setPriorityFilter] = useState(null);
   const [selectedDay, setSelectedDay] = useState(moment().date());
 
   useEffect(() => {
@@ -20,7 +22,7 @@ const CalendarSchedule = () => {
 
   useEffect(() => {
     filterEventsByDate();
-  }, [events, currentDate, selectedDay, priorityFilter]);
+  }, [events, currentDate, selectedDay]);
 
   const loadScheduledEvents = async () => {
     try {
@@ -42,13 +44,9 @@ const CalendarSchedule = () => {
 
   const filterEventsByDate = () => {
     const selectedDateStr = currentDate.clone().date(selectedDay).format('YYYY-MM-DD');
-    let filtered = events.filter(event => 
+    const filtered = events.filter(event =>
       moment(event.date).format('YYYY-MM-DD') === selectedDateStr
     );
-
-    if (priorityFilter) {
-      filtered = filtered.filter(event => event.priority === priorityFilter);
-    }
 
     setFilteredEvents(filtered);
   };
@@ -89,6 +87,18 @@ const CalendarSchedule = () => {
     const today = moment();
     setCurrentDate(today);
     setSelectedDay(today.date());
+  };
+
+  const handleGoToBlotter = (event) => {
+    if (!event._id) {
+      message.error('Unable to open blotter details for this event.');
+      return;
+    }
+
+    const path = event.status === 'lupon'
+      ? '/blotters/ongoing/pangkat'
+      : '/blotters/ongoing';
+    navigate(path, { state: { openBlotterId: event._id } });
   };
 
   const generateCalendarDays = () => {
@@ -247,21 +257,6 @@ const CalendarSchedule = () => {
         {/* Events List Column */}
         <Col xs={24} lg={8}>
           <Card title={`Events for ${currentDate.clone().date(selectedDay).format('MMMM DD, YYYY')}`}>
-            <div style={{ marginBottom: '16px' }}>
-              <Select
-                placeholder="Filter by Priority"
-                style={{ width: '100%' }}
-                allowClear
-                value={priorityFilter}
-                onChange={(value) => setPriorityFilter(value)}
-              >
-                <Select.Option value="Urgent">Urgent</Select.Option>
-                <Select.Option value="High">High</Select.Option>
-                <Select.Option value="Medium">Medium</Select.Option>
-                <Select.Option value="Low">Low</Select.Option>
-              </Select>
-            </div>
-
             {loading ? (
               <Spin />
             ) : filteredEvents.length > 0 ? (
@@ -283,10 +278,7 @@ const CalendarSchedule = () => {
                         <div>
                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
                             <Text strong>{event.caseNumber}</Text>
-                            <Tag color={getPriorityColor(event.priority)}>
-                              {event.priority || 'Medium'}
-                            </Tag>
-                            <Tag color="blue">{event.status}</Tag>
+                            <Tag color="blue">{event.scheduleLabel || 'Scheduled'}</Tag>
                           </div>
                         </div>
                       }
@@ -294,12 +286,18 @@ const CalendarSchedule = () => {
                         <div>
                           <div style={{ marginBottom: '4px' }}>
                             <Text type="secondary" style={{ fontSize: '12px' }}>
-                              Complainant: {event.complainant}
+                              Complainant: {event.complainantUser
+                                ? `${event.complainantUser.firstName || ''} ${event.complainantUser.lastName || ''}`.trim()
+                                : event.complainant}
+                              {!event.isAnonymous && <VerifiedBadge user={event.complainantUser} />}
                             </Text>
                           </div>
                           <div style={{ marginBottom: '4px' }}>
                             <Text type="secondary" style={{ fontSize: '12px' }}>
-                              Respondent: {event.respondent}
+                              Respondent: {event.defendantUser
+                                ? `${event.defendantUser.firstName || ''} ${event.defendantUser.lastName || ''}`.trim()
+                                : event.respondent}
+                              <VerifiedBadge user={event.defendantUser} />
                             </Text>
                           </div>
                           <div style={{ display: 'flex', gap: '16px', marginTop: '8px', flexWrap: 'wrap' }}>
@@ -311,6 +309,16 @@ const CalendarSchedule = () => {
                                 <ClockCircleOutlined /> {event.time}
                               </span>
                             )}
+                          </div>
+                          <div style={{ marginTop: '10px' }}>
+                            <Button
+                              type="primary"
+                              size="small"
+                              icon={<ArrowRightOutlined />}
+                              onClick={() => handleGoToBlotter(event)}
+                            >
+                              Go to Blotter
+                            </Button>
                           </div>
                         </div>
                       }
@@ -330,11 +338,8 @@ const CalendarSchedule = () => {
                   <div style={{ marginBottom: '8px' }}>
                     <strong>Total Scheduled:</strong> {events.length}
                   </div>
-                  <div style={{ marginBottom: '8px' }}>
-                    <strong>By Priority:</strong>
-                  </div>
                   <div style={{ marginLeft: '16px' }}>
-                    {['Urgent', 'High', 'Medium', 'Low'].map(priority => {
+                    {['Urgent', 'High', 'Low'].map(priority => {
                       const count = events.filter(e => e.priority === priority).length;
                       return count > 0 ? (
                         <div key={priority} style={{ marginBottom: '4px' }}>

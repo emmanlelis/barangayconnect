@@ -1,31 +1,29 @@
-import React, { useState, useEffect } from 'react';
-import { Layout, Typography, Row, Col, Card, Statistic, Table, Tag, message, Button } from 'antd';
-import { 
-  FileTextOutlined, 
-  LogoutOutlined,
-  BarChartOutlined,
-  ClockCircleOutlined,
-  CheckCircleOutlined,
-  ExclamationCircleOutlined,
-  WarningOutlined
+import {
+    BarChartOutlined,
+    CheckCircleOutlined,
+    ClockCircleOutlined,
+    ExclamationCircleOutlined,
+    FileTextOutlined,
+    LogoutOutlined
 } from '@ant-design/icons';
-import { useAuth } from '../contexts/AuthContext';
-import { adminAPI } from '../services/api';
+import { Button, Card, Col, Layout, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import moment from 'moment';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-  PieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer
+    Bar,
+    BarChart,
+    CartesianGrid,
+    Legend,
+    ResponsiveContainer,
+    Tooltip,
+    XAxis,
+    YAxis
 } from 'recharts';
-import moment from 'moment';
+import { useAuth } from '../contexts/AuthContext';
+import { adminAPI } from '../services/api';
+import MonthlyBlotterReport from './MonthlyBlotterReport';
+import VerifiedBadge from './VerifiedBadge';
 
 const { Header, Content } = Layout;
 const { Title } = Typography;
@@ -61,6 +59,7 @@ const Dashboard = () => {
     const colors = {
       'new': 'blue',
       'ongoing': 'orange',
+      'ongoing-no-mediation': 'orange',
       'ongoing-2nd': 'orange',
       'ongoing-3rd': 'orange',
       'no-show': 'red',
@@ -69,6 +68,19 @@ const Dashboard = () => {
       'lupon': 'cyan'
     };
     return colors[status] || 'default';
+  };
+
+  const getStatusLabel = (status) => {
+    if (['ongoing', 'ongoing-no-mediation', 'ongoing-2nd', 'ongoing-3rd'].includes(status)) {
+      return 'Ongoing';
+    }
+    if (status === 'lupon') {
+      return 'Pangkat Tagapagkasundo';
+    }
+    if (status === 'no-show') {
+      return 'No Show';
+    }
+    return status;
   };
 
   const getPriorityColor = (priority) => {
@@ -93,18 +105,30 @@ const Dashboard = () => {
       dataIndex: 'complainant',
       key: 'complainant',
       ellipsis: true,
+      render: (name, record) => record.isAnonymous ? name : (
+        <Space size={4}>
+          <span>{name}</span>
+          <VerifiedBadge user={record.complainantUser} />
+        </Space>
+      ),
     },
     {
       title: 'Respondent',
       dataIndex: 'respondent',
       key: 'respondent',
       ellipsis: true,
+      render: (name, record) => (
+        <Space size={4}>
+          <span>{name}</span>
+          <VerifiedBadge user={record.defendantUser} />
+        </Space>
+      ),
     },
     {
       title: 'Status',
       dataIndex: 'status',
       key: 'status',
-      render: (status) => <Tag color={getStatusColor(status)}>{status}</Tag>,
+      render: (status) => <Tag color={getStatusColor(status)}>{getStatusLabel(status)}</Tag>,
     },
     {
       title: 'Created',
@@ -135,7 +159,21 @@ const Dashboard = () => {
 
   const stats = dashboardData?.statistics || {};
   const recentComplaints = dashboardData?.recentComplaints || [];
-  const complaintsByCategory = dashboardData?.complaintsByCategory || [];
+  const complaintsByCategory = (dashboardData?.complaintsByCategory || []).reduce((groups, item) => {
+    const ongoingStatuses = ['ongoing', 'ongoing-no-mediation', 'ongoing-2nd', 'ongoing-3rd'];
+    const label = ongoingStatuses.includes(item._id)
+      ? 'Ongoing'
+      : item._id === 'lupon' ? 'Pangkat Tagapagkasundo' : item._id;
+    const existingGroup = groups.find((group) => group._id === label);
+
+    if (existingGroup) {
+      existingGroup.count += item.count;
+    } else {
+      groups.push({ _id: label, count: item.count });
+    }
+
+    return groups;
+  }, []);
   const complaintsByPriority = dashboardData?.complaintsByPriority || [];
   const monthlyTrends = (dashboardData?.monthlyTrends || []).map(trend => ({
     ...trend,
@@ -160,36 +198,12 @@ const Dashboard = () => {
       theme: { background: '#fff4e5', border: '#ffd8a8', accent: '#d97706' }
     },
     {
-      key: 'no-mediation',
-      title: 'New/No Mediation Needed',
-      value: stats.ongoingNoMediation || 0,
-      icon: <CheckCircleOutlined />,
-      to: '/blotters/ongoing/no-mediation',
-      theme: { background: '#ecfeff', border: '#a5f3fc', accent: '#0891b2' }
-    },
-    {
-      key: 'first-mediation',
-      title: 'New/1st Mediation Blotters',
-      value: stats.newOngoingBlotters || 0,
+      key: 'ongoing',
+      title: 'Ongoing Blotters',
+      value: stats.ongoingBlotters || 0,
       icon: <ClockCircleOutlined />,
-      to: '/blotters/ongoing/new',
+      to: '/blotters/ongoing',
       theme: { background: '#ecfdf3', border: '#bbf7d0', accent: '#15803d' }
-    },
-    {
-      key: 'second-mediation',
-      title: '2nd Mediation',
-      value: stats.ongoing2ndMediation || 0,
-      icon: <ExclamationCircleOutlined />,
-      to: '/blotters/ongoing/2nd-mediation',
-      theme: { background: '#fff7ed', border: '#fed7aa', accent: '#ea580c' }
-    },
-    {
-      key: 'third-mediation',
-      title: '3rd Mediation',
-      value: stats.ongoing3rdMediation || 0,
-      icon: <WarningOutlined />,
-      to: '/blotters/ongoing/3rd-mediation',
-      theme: { background: '#fdf4ff', border: '#f5d0fe', accent: '#c026d3' }
     },
     {
       key: 'no-show',
@@ -217,10 +231,10 @@ const Dashboard = () => {
     },
     {
       key: 'lupon',
-      title: 'Lupon ng Tagapamayapa',
+      title: 'Endorsed to Pangkat Tagapagkasundo',
       value: stats.luponBlotters || 0,
       icon: <BarChartOutlined />,
-      to: '/blotters/lupon',
+      to: '/blotters/ongoing/pangkat',
       theme: { background: '#fff7ed', border: '#fed7aa', accent: '#ea580c' }
     }
   ];
@@ -309,6 +323,8 @@ const Dashboard = () => {
                 </Card>
               </Col>
             </Row>
+
+            <MonthlyBlotterReport />
 
             {/* Recent Blotters */}
             <Card title="Recent Blotters" style={{ marginBottom: '24px' }}>

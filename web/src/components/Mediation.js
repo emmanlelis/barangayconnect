@@ -30,6 +30,7 @@ import {
 } from '@ant-design/icons';
 import { adminAPI } from '../services/api';
 import moment from 'moment';
+import VerifiedBadge from './VerifiedBadge';
 
 const { Title, Text } = Typography;
 
@@ -182,14 +183,27 @@ const Mediation = () => {
       dataIndex: 'user',
       key: 'plaintiff',
       width: 150,
-      render: (user) => user ? `${user.firstName} ${user.lastName}` : 'Anonymous'
+      render: (user) => user ? (
+        <Space>
+          <span>{user.firstName} {user.lastName}</span>
+          <VerifiedBadge user={user} />
+        </Space>
+      ) : 'Anonymous'
     },
     {
       title: 'Defendant',
       dataIndex: 'defendantDetails',
       key: 'defendant',
       width: 150,
-      render: (defendant) => defendant ? <Tag color="blue">{defendant.firstName} {defendant.lastName}</Tag> : <Tag>Not Yet Assigned</Tag>
+      render: (defendant, record) => {
+        const linkedDefendant = defendant || record.defendant;
+        return linkedDefendant ? (
+          <Space>
+            <Tag color="blue">{linkedDefendant.firstName} {linkedDefendant.lastName}</Tag>
+            <VerifiedBadge user={linkedDefendant} />
+          </Space>
+        ) : <Tag>Not Yet Assigned</Tag>;
+      }
     },
     {
       title: 'Mediation Status',
@@ -333,7 +347,7 @@ const Mediation = () => {
           setDefendants([]);
         }}
         footer={null}
-        width={600}
+        width={900}
       >
         {selectedComplaint && (
           <div>
@@ -341,6 +355,7 @@ const Mediation = () => {
               <Text strong>Complaint:</Text> {selectedComplaint.title}
               <br />
               <Text strong>Plaintiff:</Text> {selectedComplaint.user?.firstName} {selectedComplaint.user?.lastName}
+              <VerifiedBadge user={selectedComplaint.user} />
             </div>
 
             <Input.Search
@@ -371,7 +386,7 @@ const Mediation = () => {
                       <Row justify="space-between" align="middle">
                         <Col>
                           <Avatar icon={<UserOutlined />} style={{ marginRight: 12 }} />
-                          <Text strong>{defendant.firstName} {defendant.lastName}</Text>
+                          <Text strong>{defendant.firstName} {defendant.lastName}<VerifiedBadge user={defendant} /></Text>
                           <div style={{ fontSize: '12px', color: '#666' }}>
                             {defendant.email && <div>Email: {defendant.email}</div>}
                             <div>Phone: {defendant.phoneNumber}</div>
@@ -403,7 +418,7 @@ const Mediation = () => {
           setMediationModalVisible(false);
           mediationForm.resetFields();
         }}
-        width={700}
+        width={900}
         footer={[
           <Button key="close" onClick={() => {
             setMediationModalVisible(false);
@@ -438,13 +453,21 @@ const Mediation = () => {
             <Row gutter={16} style={{ marginTop: 16 }}>
               <Col xs={24} sm={12}>
                 <Text strong>Plaintiff:</Text>
-                <div>{selectedComplaint.user?.firstName} {selectedComplaint.user?.lastName}</div>
+                <div>
+                  {selectedComplaint.user?.firstName} {selectedComplaint.user?.lastName}
+                  <VerifiedBadge user={selectedComplaint.user} />
+                </div>
               </Col>
               <Col xs={24} sm={12}>
                 <Text strong>Defendant:</Text>
                 <div>
-                  {selectedComplaint.defendantDetails ? (
-                    <Tag color="blue">{selectedComplaint.defendantDetails.firstName} {selectedComplaint.defendantDetails.lastName}</Tag>
+                  {(selectedComplaint.defendantDetails || selectedComplaint.defendant) ? (
+                    <>
+                      <Tag color="blue">
+                        {(selectedComplaint.defendantDetails || selectedComplaint.defendant).firstName} {(selectedComplaint.defendantDetails || selectedComplaint.defendant).lastName}
+                      </Tag>
+                      <VerifiedBadge user={selectedComplaint.defendantDetails || selectedComplaint.defendant} />
+                    </>
                   ) : (
                     <Tag>Not Assigned</Tag>
                   )}
@@ -478,14 +501,16 @@ const Mediation = () => {
             {selectedComplaint.mediationNotes && selectedComplaint.mediationNotes.length > 0 && (
               <>
                 <Divider>Mediation History</Divider>
-                <Timeline>
-                  {selectedComplaint.mediationNotes.map((note, index) => (
-                    <Timeline.Item key={index}>
-                      <p><Text strong>{moment(note.addedAt).format('MMM DD, YYYY HH:mm')}</Text></p>
-                      <p>{note.note}</p>
-                    </Timeline.Item>
-                  ))}
-                </Timeline>
+                <div className="blotter-history-scroll">
+                  <Timeline style={{ margin: 0 }}>
+                    {selectedComplaint.mediationNotes.map((note, index) => (
+                      <Timeline.Item key={index}>
+                        <p><Text strong>{moment(note.addedAt).format('MMM DD, YYYY HH:mm')}</Text></p>
+                        <p>{note.note}</p>
+                      </Timeline.Item>
+                    ))}
+                  </Timeline>
+                </div>
               </>
             )}
           </div>

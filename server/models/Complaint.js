@@ -11,7 +11,7 @@ const complaintSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Complaint description is required'],
     trim: true,
-    maxlength: [1000, 'Description cannot exceed 1000 characters']
+    maxlength: [9000, 'Chronological narrative cannot exceed 9000 characters']
   },
   category: {
     type: String,
@@ -29,8 +29,17 @@ const complaintSchema = new mongoose.Schema({
       'Traffic Management',
       'Waste Management',
       'Noise Pollution',
-      'Others'
+      'Others',
+      'Civil & Financial Disputes (Subject to KP Mediation)',
+      'Minor Criminal Offenses (Subject to KP Mediation — Penalties ≤ 1 Year or Fine ≤ ₱5,000)',
+      'Community, Public Order & Administrative Reports (Usually "For Record Only" or Ordinance Enforcement)',
+      'Special Cases & Major Offenses (Strictly NOT for KP Mediation — Immediate Referral Required)'
     ]
+  },
+  subCategory: {
+    type: String,
+    trim: true,
+    default: ''
   },
   priority: {
     type: String,
@@ -72,6 +81,18 @@ const complaintSchema = new mongoose.Schema({
     required: [true, 'Location is required'],
     trim: true
   },
+  incidentDate: {
+    type: Date,
+    default: null
+  },
+  isForKpMediation: {
+    type: Boolean,
+    default: false
+  },
+  earliestMediationDate: {
+    type: Date,
+    default: null
+  },
   isFilingComplaintAgainstSomeone: {
     type: Boolean,
     default: false
@@ -91,6 +112,29 @@ const complaintSchema = new mongoose.Schema({
     trim: true,
     default: ''
   },
+  respondentContactNumber: {
+    type: String,
+    trim: true,
+    maxlength: [40, 'Respondent contact number cannot exceed 40 characters'],
+    default: ''
+  },
+  respondentEmail: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    maxlength: [254, 'Respondent email cannot exceed 254 characters'],
+    default: ''
+  },
+  respondentIdentificationDescription: {
+    type: String,
+    trim: true,
+    maxlength: [2000, 'Identifying description cannot exceed 2000 characters'],
+    default: ''
+  },
+  isDefendantIdentityUnknown: {
+    type: Boolean,
+    default: false
+  },
   coordinates: {
     latitude: Number,
     longitude: Number
@@ -103,6 +147,48 @@ const complaintSchema = new mongoose.Schema({
       default: Date.now
     }
   }],
+  attachments: [{
+    filename: String,
+    originalName: String,
+    url: String,
+    publicId: String,
+    resourceType: {
+      type: String,
+      enum: ['image', 'video', 'document'],
+      default: 'image'
+    },
+    format: String,
+    size: Number,
+    uploadedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
+  evidenceIdUrl: {
+    type: String,
+    default: ''
+  },
+  eSignature: {
+    type: String,
+    maxlength: [50000, 'eSignature data is too large'],
+    default: ''
+  },
+  certificationAcknowledged: {
+    type: Boolean,
+    default: false
+  },
+  certificationAcknowledgedAt: {
+    type: Date,
+    default: null
+  },
+  certificationAcknowledged: {
+    type: Boolean,
+    default: false
+  },
+  certificationAcknowledgedAt: {
+    type: Date,
+    default: null
+  },
   assignedTo: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Admin'

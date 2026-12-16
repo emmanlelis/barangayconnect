@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Card, Typography, Tag, Button, Modal, Form, Input, Space, message, Descriptions, Timeline } from 'antd';
 import { adminAPI, complaintAPI } from '../services/api';
+import VerifiedBadge from './VerifiedBadge';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -137,7 +138,12 @@ const ComplaintDetail = () => {
             {complaint.location}
           </Descriptions.Item>
           <Descriptions.Item label="Submitted By">
-            {complaint.isAnonymous ? 'Anonymous' : `${complaint.user?.firstName} ${complaint.user?.lastName}`}
+            {complaint.isAnonymous ? 'Anonymous' : (
+              <Space>
+                <span>{complaint.user?.firstName} {complaint.user?.lastName}</span>
+                <VerifiedBadge user={complaint.user} />
+              </Space>
+            )}
           </Descriptions.Item>
           <Descriptions.Item label="Email">
             {complaint.isAnonymous ? complaint.anonymousContact : complaint.user?.email}
@@ -184,16 +190,18 @@ const ComplaintDetail = () => {
         {complaint.adminNotes && complaint.adminNotes.length > 0 && (
           <div style={{ marginTop: 16 }}>
             <Title level={4}>Admin Notes</Title>
-            <Timeline>
-              {complaint.adminNotes.map((note, index) => (
-                <Timeline.Item key={index}>
-                  <Text strong>{note.addedBy?.firstName} {note.addedBy?.lastName}</Text>
-                  <br />
-                  <Text type="secondary">{new Date(note.addedAt).toLocaleString()}</Text>
-                  <p>{note.note}</p>
-                </Timeline.Item>
-              ))}
-            </Timeline>
+            <div className="blotter-history-scroll">
+              <Timeline style={{ margin: 0 }}>
+                {complaint.adminNotes.map((note, index) => (
+                  <Timeline.Item key={index}>
+                    <Text strong>{note.addedBy?.firstName} {note.addedBy?.lastName}</Text>
+                    <br />
+                    <Text type="secondary">{new Date(note.addedAt).toLocaleString()}</Text>
+                    <p>{note.note}</p>
+                  </Timeline.Item>
+                ))}
+              </Timeline>
+            </div>
           </div>
         )}
 
@@ -219,6 +227,7 @@ const ComplaintDetail = () => {
         onOk={handleStatusUpdate}
         onCancel={() => setStatusModalVisible(false)}
         confirmLoading={loading}
+        width={900}
       >
         <Form form={form} layout="vertical">
           <Form.Item label="New Status" required>
@@ -246,6 +255,7 @@ const ComplaintDetail = () => {
         onOk={handleAddNote}
         onCancel={() => setNoteModalVisible(false)}
         confirmLoading={loading}
+        width={900}
       >
         <Form form={form} layout="vertical">
           <Form.Item label="Note" required>

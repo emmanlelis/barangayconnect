@@ -1,0 +1,21 @@
+.signature-overlay-canvas .ql-editor {
+  position: relative;
+}
+
+.summon-signature-editor .ql-container.ql-snow {
+  overflow: visible;
+}
+
+.summon-signature-editor .ql-editor {
+  overflow: visible;
+}
+
+.signature-overlay-editor .document-signature-overlay {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.signature-overlay-editor .document-signature-overlay:hover {
+  outline: 1px dashed #1677ff;
+}

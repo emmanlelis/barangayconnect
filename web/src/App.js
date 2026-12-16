@@ -1,18 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { Layout, Menu, Typography, App as AntApp, Button } from 'antd';
-import { DashboardOutlined, FileTextOutlined, UserOutlined, BellOutlined, MailOutlined, CalendarOutlined } from '@ant-design/icons';
-import { useAuth } from './contexts/AuthContext';
-import Login from './components/Login';
-import Dashboard from './components/Dashboard';
-import Notifications from './components/Notifications';
-import UserManagement from './components/UserManagement';
-import ManualComplaint from './components/ManualComplaint';
-import BlotterManagement from './components/BlotterManagement';
-import Documents from './components/Documents';
-import MailSettings from './components/MailSettings';
-import CalendarSchedule from './components/CalendarSchedule';
+import { CalendarOutlined, DashboardOutlined, FileTextOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
+import { App as AntApp, Badge, Layout, Menu, Typography } from 'antd';
+import { useEffect, useState } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import AdminUserManagement from './components/AdminUserManagement';
+import BlotterManagement from './components/BlotterManagement';
+import CalendarSchedule from './components/CalendarSchedule';
+import Dashboard from './components/Dashboard';
+import Documents from './components/Documents';
+import Login from './components/Login';
+import MailSettings from './components/MailSettings';
+import ManualComplaint from './components/ManualComplaint';
+import UserManagementHome from './components/UserManagementHome';
+import { useAuth } from './contexts/AuthContext';
+import { adminAPI } from './services/api';
 
 const { Content, Sider } = Layout;
 const { Title } = Typography;
@@ -20,6 +20,52 @@ const { Title } = Typography;
 function App() {
   const { isAuthenticated, isLoading } = useAuth();
   const [openKeys, setOpenKeys] = useState(['blotter-management']);
+  const [newAppBlotterCount, setNewAppBlotterCount] = useState(0);
+  const [pendingVerificationCount, setPendingVerificationCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    let isActive = true;
+    const loadSidebarCounts = async () => {
+      try {
+        const response = await adminAPI.getBlotters({ filterType: 'new' });
+        if (!response.data?.success || !Array.isArray(response.data.data)) {
+          throw new Error(response.data?.message || 'Unexpected response while loading new blotter count');
+        }
+        if (isActive) {
+          setNewAppBlotterCount(response.data.data.length);
+        }
+      } catch (error) {
+        if (isActive) {
+          console.error('Failed to load new app blotter count:', error.response?.data?.message || error.message);
+        }
+      }
+
+      try {
+        const response = await adminAPI.getUsers({ verificationStatus: 'pending', limit: 1 });
+        const count = response.data?.data?.pagination?.count;
+        if (!response.data?.success || !Number.isFinite(count)) {
+          throw new Error(response.data?.message || 'Unexpected response while loading pending account verification count');
+        }
+        if (isActive) {
+          setPendingVerificationCount(count);
+        }
+      } catch (error) {
+        if (isActive) {
+          console.error('Failed to load pending account verification count:', error.response?.data?.message || error.message);
+        }
+      }
+    };
+
+    loadSidebarCounts();
+    const intervalId = window.setInterval(loadSidebarCounts, 30000);
+
+    return () => {
+      isActive = false;
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated]);
 
   // Determine which menu items should be open based on current pathname
   useEffect(() => {
@@ -59,6 +105,7 @@ function App() {
     <AntApp>
       <Layout style={{ minHeight: '100vh' }}>
         <Sider
+          width={240}
           theme="dark"
           style={{ height: '100%', borderRight: 0 }}
         >
@@ -72,7 +119,13 @@ function App() {
           <Menu
             theme="dark"
             mode="inline"
-            selectedKeys={[location.pathname]}
+            selectedKeys={[
+              location.pathname.startsWith('/blotters/ongoing')
+                ? '/blotters/ongoing'
+                : location.pathname.startsWith('/user-management')
+                  ? '/user-management'
+                  : location.pathname
+            ]}
             openKeys={openKeys}
             onOpenChange={setOpenKeys}
             items={[
@@ -84,7 +137,7 @@ function App() {
               {
                 key: '/manual-blotter',
                 icon: <FileTextOutlined />,
-                label: 'Log a Manual Blotter',
+                label: 'Log a Blotter',
               },
               {
                 key: 'blotter-management',
@@ -97,33 +150,20 @@ function App() {
                   },
                   {
                     key: '/blotters/new',
-                    label: 'New App Blotters',
-                  },
-                  {
-                    key: '/blotters/anonymous',
-                    label: 'Anonymous Blotters',
+                    label: (
+                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingRight: 12, boxSizing: 'border-box' }}>
+                        <span>New App Blotters</span>
+                        {newAppBlotterCount > 0 && (
+                          <Badge count={newAppBlotterCount} size="small" overflowCount={99}>
+                            <span style={{ display: 'inline-block', width: 1, height: 1 }} />
+                          </Badge>
+                        )}
+                      </span>
+                    ),
                   },
                   {
                     key: '/blotters/ongoing',
                     label: 'Ongoing Blotters',
-                    children: [
-                      {
-                        key: '/blotters/ongoing/no-mediation',
-                        label: 'New/No Mediation Needed Blotters',
-                      },
-                      {
-                        key: '/blotters/ongoing/new',
-                        label: 'New/1st Mediation Blotters',
-                      },
-                      {
-                        key: '/blotters/ongoing/2nd-mediation',
-                        label: 'Ongoing for 2nd Mediation Blotters',
-                      },
-                      {
-                        key: '/blotters/ongoing/3rd-mediation',
-                        label: 'Ongoing for 3rd Mediation Blotters',
-                      },
-                    ],
                   },
                   {
                     key: '/blotters/closed',
@@ -144,10 +184,6 @@ function App() {
                     ],
                   },
                   {
-                    key: '/blotters/lupon',
-                    label: 'Lupon ng Tagapamayapa',
-                  },
-                  {
                     key: '/blotters/recently-deleted',
                     label: 'Recently Deleted Blotters',
                   },
@@ -156,7 +192,16 @@ function App() {
               {
                 key: '/user-management',
                 icon: <UserOutlined />,
-                label: 'User Management',
+                label: (
+                  <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', paddingRight: 12, boxSizing: 'border-box' }}>
+                    <span>User Management</span>
+                    {pendingVerificationCount > 0 && (
+                      <Badge count={pendingVerificationCount} size="small" overflowCount={99}>
+                        <span style={{ display: 'inline-block', width: 1, height: 1 }} />
+                      </Badge>
+                    )}
+                  </span>
+                ),
               },
               {
                 key: '/calendar-schedule',
@@ -190,19 +235,24 @@ function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/blotters" element={<BlotterManagement filterType="all" />} />
             <Route path="/blotters/new" element={<BlotterManagement filterType="new" />} />
-            <Route path="/blotters/anonymous" element={<BlotterManagement filterType="anonymous" />} />
+            <Route path="/blotters/anonymous" element={<Navigate to="/blotters" replace />} />
             <Route path="/blotters/ongoing" element={<BlotterManagement filterType="ongoing" />} />
-            <Route path="/blotters/ongoing/new" element={<BlotterManagement filterType="ongoing-new" />} />
-            <Route path="/blotters/ongoing/no-mediation" element={<BlotterManagement filterType="ongoing-no-mediation" />} />
-            <Route path="/blotters/ongoing/2nd-mediation" element={<BlotterManagement filterType="ongoing-2nd" />} />
-            <Route path="/blotters/ongoing/3rd-mediation" element={<BlotterManagement filterType="ongoing-3rd" />} />
+            <Route path="/blotters/ongoing/pangkat" element={<BlotterManagement filterType="lupon" />} />
+            <Route path="/blotters/ongoing/new" element={<Navigate to="/blotters/ongoing" replace />} />
+            <Route path="/blotters/ongoing/no-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
+            <Route path="/blotters/ongoing/2nd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
+            <Route path="/blotters/ongoing/3rd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
             <Route path="/blotters/closed" element={<BlotterManagement filterType="closed" />} />
             <Route path="/blotters/closed/no-show" element={<BlotterManagement filterType="no-show" />} />
             <Route path="/blotters/closed/resolved" element={<BlotterManagement filterType="resolved" />} />
             <Route path="/blotters/closed/certificate-action" element={<BlotterManagement filterType="certificate-action" />} />
-            <Route path="/blotters/lupon" element={<BlotterManagement filterType="lupon" />} />
+            <Route path="/blotters/closed/pangkat" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
+            <Route path="/blotters/lupon" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
             <Route path="/blotters/recently-deleted" element={<BlotterManagement filterType="recently-deleted" />} />
-            <Route path="/user-management" element={<UserManagement />} />
+            <Route path="/user-management" element={<UserManagementHome />} />
+            <Route path="/user-management/verify" element={<UserManagementHome />} />
+            <Route path="/user-management/verified" element={<UserManagementHome />} />
+            <Route path="/verify-users" element={<Navigate to="/user-management" replace />} />
             <Route path="/manual-blotter" element={<ManualComplaint />} />
             <Route path="/calendar-schedule" element={<CalendarSchedule />} />
             <Route path="/documents" element={<Documents />} />

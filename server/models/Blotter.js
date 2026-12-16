@@ -8,6 +8,11 @@ const blotterSchema = new mongoose.Schema({
     trim: true,
     index: true
   },
+  title: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   complainant: {
     type: String,
     required: [true, 'Complainant name is required'],
@@ -26,11 +31,37 @@ const blotterSchema = new mongoose.Schema({
     type: String,
     required: [true, 'Description is required'],
     trim: true,
-    maxlength: [2000, 'Description cannot exceed 2000 characters']
+    maxlength: [10000, 'Chronological narrative cannot exceed 10000 characters']
   },
   location: {
     type: String,
     trim: true
+  },
+  incidentDate: {
+    type: Date,
+    default: null
+  },
+  isForKpMediation: {
+    type: Boolean,
+    default: false
+  },
+  earliestMediationDate: {
+    type: Date,
+    default: null
+  },
+  firstMediationScheduledDate: {
+    type: Date,
+    default: null
+  },
+  category: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  subCategory: {
+    type: String,
+    trim: true,
+    default: ''
   },
   isFilingComplaintAgainstSomeone: {
     type: Boolean,
@@ -41,15 +72,52 @@ const blotterSchema = new mongoose.Schema({
     trim: true,
     default: ''
   },
+  respondentFirstName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
+  respondentLastName: {
+    type: String,
+    trim: true,
+    default: ''
+  },
   respondentRelationship: {
     type: String,
     trim: true,
+    default: ''
+  },
+  respondentContactNumber: {
+    type: String,
+    trim: true,
+    maxlength: [40, 'Respondent contact number cannot exceed 40 characters'],
+    default: ''
+  },
+  respondentEmail: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    maxlength: [254, 'Respondent email cannot exceed 254 characters'],
     default: ''
   },
   respondentAddress: {
     type: String,
     trim: true,
     default: ''
+  },
+  respondentIdentificationDescription: {
+    type: String,
+    trim: true,
+    maxlength: [2000, 'Identifying description cannot exceed 2000 characters'],
+    default: ''
+  },
+  isDefendantManuallyEntered: {
+    type: Boolean,
+    default: false
+  },
+  isDefendantIdentityUnknown: {
+    type: Boolean,
+    default: false
   },
   status: {
     type: String,
@@ -86,8 +154,7 @@ const blotterSchema = new mongoose.Schema({
   mediationCount: {
     type: Number,
     default: 0,
-    min: 0,
-    max: 3
+    min: 0
   },
   sourceComplaint: {
     type: mongoose.Schema.Types.ObjectId,
@@ -100,6 +167,10 @@ const blotterSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  scheduledMediationNumber: {
+    type: Number,
+    min: 1
+  },
   resolution: {
     type: String,
     trim: true,
@@ -109,6 +180,17 @@ const blotterSchema = new mongoose.Schema({
     type: String,
     trim: true
   },
+  notesHistory: [{
+    content: {
+      type: String,
+      trim: true,
+      required: true
+    },
+    savedAt: {
+      type: Date,
+      default: Date.now
+    }
+  }],
   attachments: [
     {
       filename: String,
@@ -126,6 +208,31 @@ const blotterSchema = new mongoose.Schema({
       }
     }
   ],
+  evidenceIdUrl: {
+    type: String,
+    default: ''
+  },
+  eSignature: {
+    type: String,
+    maxlength: [50000, 'eSignature data is too large'],
+    default: ''
+  },
+  certificationAcknowledged: {
+    type: Boolean,
+    default: false
+  },
+  certificationAcknowledgedAt: {
+    type: Date,
+    default: null
+  },
+  adminCertificationAcknowledged: {
+    type: Boolean,
+    default: false
+  },
+  adminCertificationAcknowledgedAt: {
+    type: Date,
+    default: null
+  },
   generatedDocuments: [
     {
       filename: String,
@@ -139,6 +246,21 @@ const blotterSchema = new mongoose.Schema({
       subject: String,
       body: String,
       sentTo: [String],
+      recipientTypes: [{
+        type: String,
+        enum: ['complainant', 'defendant']
+      }],
+      generatedAt: Date,
+      sentAt: Date,
+      printedAt: Date,
+      printCount: {
+        type: Number,
+        default: 0
+      },
+      archiveStatus: {
+        type: String,
+        enum: ['archived', 'unavailable']
+      },
       format: String,
       size: Number,
       uploadedAt: {
@@ -150,6 +272,15 @@ const blotterSchema = new mongoose.Schema({
   defendantUser: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User'
+  },
+  defendantAccountNotFound: {
+    type: Boolean,
+    default: false
+  },
+  defendantAccountResolution: {
+    type: String,
+    enum: ['no-matching-account', 'complainant-supplied-info'],
+    default: null
   },
   createdBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -169,6 +300,18 @@ const blotterSchema = new mongoose.Schema({
   },
   resolvedAt: {
     type: Date
+  },
+  activityHistory: [{
+    action: { type: String, required: true, trim: true },
+    status: { type: String, trim: true, default: '' },
+    details: { type: String, trim: true, default: '' },
+    actorName: { type: String, trim: true, default: '' },
+    createdAt: { type: Date, default: Date.now }
+  }],
+  pangkatMembers: {
+    member1: { type: String, trim: true, default: '' },
+    member2: { type: String, trim: true, default: '' },
+    member3: { type: String, trim: true, default: '' }
   },
   isDeleted: {
     type: Boolean,
@@ -207,6 +350,10 @@ const blotterSchema = new mongoose.Schema({
       type: Date
     },
     sentTo: [String],
+    recipientTypes: [{
+      type: String,
+      enum: ['complainant', 'defendant']
+    }],
     sendError: {
       type: String,
       trim: true
