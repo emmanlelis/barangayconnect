@@ -94,7 +94,7 @@ const uploadAttachment = multer({
 
 // Single file upload middleware
 exports.uploadSingle = upload.single('image');
-exports.uploadPublicId = uploadPublicId.single('idDocument');
+exports.uploadPublicId = uploadPublicId.single('image');
 
 // Multiple files upload middleware
 exports.uploadMultiple = upload.array('images', 5);
