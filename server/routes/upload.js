@@ -1,6 +1,6 @@
 const express = require('express');
 const { protectUser, protectAdmin } = require('../middleware/auth');
-const { uploadSingle, uploadMultiple, uploadAttachmentAny, extractImageInfo, extractUploadInfo, handleUploadError, deleteImage } = require('../middleware/upload');
+const { uploadSingle, uploadPublicId, uploadMultiple, uploadAttachmentAny, extractImageInfo, extractUploadInfo, handleUploadError, deleteImage } = require('../middleware/upload');
 
 const router = express.Router();
 
@@ -31,6 +31,38 @@ router.post('/public-profile', uploadSingle, handleUploadError, async (req, res)
     res.status(500).json({
       success: false,
       message: 'Server error while uploading image'
+    });
+  }
+});
+
+// @desc    Upload a Valid ID Photo during public registration
+// @route   POST /api/upload/public-id
+// @access  Public
+router.post('/public-id', uploadPublicId, handleUploadError, async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'No ID image uploaded'
+      });
+    }
+
+    if (!req.file.path) {
+      throw new Error('Cloudinary did not return an ID image URL');
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'ID uploaded successfully',
+      data: {
+        idDocumentUrl: req.file.path
+      }
+    });
+  } catch (error) {
+    console.error('Public ID upload error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while uploading ID'
     });
   }
 });

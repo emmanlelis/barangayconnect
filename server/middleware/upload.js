@@ -73,6 +73,15 @@ const upload = multer({
   }
 });
 
+const uploadPublicId = multer({
+  storage: storage,
+  fileFilter: fileFilter,
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 1
+  }
+});
+
 // Configure multer for media attachments
 const uploadAttachment = multer({
   storage: mediaStorage,
@@ -85,6 +94,7 @@ const uploadAttachment = multer({
 
 // Single file upload middleware
 exports.uploadSingle = upload.single('image');
+exports.uploadPublicId = uploadPublicId.single('idDocument');
 
 // Multiple files upload middleware
 exports.uploadMultiple = upload.array('images', 5);
