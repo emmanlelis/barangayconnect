@@ -108,11 +108,7 @@ const UserManagement = () => {
         page,
         limit: pageSize,
         search: normalizedSearch || undefined,
-        filterType: userSection === 'recently-deleted'
-          ? 'recently-deleted'
-          : userSection === 'denied'
-            ? 'denied'
-            : 'active',
+        filterType: userSection === 'recently-deleted' ? 'recently-deleted' : 'active',
       };
       if (userSection === 'active') {
         filters.verificationStatus = 'verified';
@@ -582,20 +578,6 @@ const UserManagement = () => {
       dataIndex: 'isActive',
       key: 'status',
       render: (isActive, record) => {
-        if (userSection === 'denied') {
-          const label = record.verificationStatus === 'rejected'
-            ? 'Denied'
-            : record.verificationStatus === 'needs_information'
-              ? 'Needs Information'
-              : 'Resubmitted - Pending Review';
-          const color = record.verificationStatus === 'rejected'
-            ? 'red'
-            : record.verificationStatus === 'needs_information'
-              ? 'gold'
-              : 'orange';
-          return <Tag color={color}>{label}</Tag>;
-        }
-
         return (
           <Tag color={isActive ? 'green' : 'red'}>
             {isActive ? 'Active' : 'Inactive'}
@@ -715,16 +697,6 @@ const UserManagement = () => {
         <Col xs={24} sm={12} lg={8} xl={4}>
           <Card>
             <Statistic
-              title="Denied Users"
-              value={stats.deniedUsers || 0}
-              prefix={<UserOutlined />}
-              valueStyle={{ color: '#cf1322' }}
-            />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} lg={8} xl={4}>
-          <Card>
-            <Statistic
               title="Users Today"
               value={stats.usersToday || 0}
               prefix={<UserOutlined />}
@@ -745,16 +717,6 @@ const UserManagement = () => {
             }}
           >
             Active Users
-          </Button>
-          <Button
-            type={userSection === 'denied' ? 'primary' : 'default'}
-            onClick={() => {
-              setUserSection('denied');
-              setSearchText('');
-              setPagination((prev) => ({ ...prev, current: 1 }));
-            }}
-          >
-            Denied Accounts
           </Button>
           <Button
             type={userSection === 'recently-deleted' ? 'primary' : 'default'}

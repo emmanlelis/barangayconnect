@@ -27,9 +27,9 @@ const STEP_TITLES = ['Blotter details', 'Evidence', 'Review', 'Confirmation'];
 const SignaturePad = ({ onChange }) => {
   const [paths, setPaths] = useState([]);
   const [activePath, setActivePath] = useState('');
-  const [padWidth, setPadWidth] = useState(1);
   const pathsRef = useRef([]);
   const activePathRef = useRef('');
+  const padWidthRef = useRef(1);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -39,13 +39,16 @@ const SignaturePad = ({ onChange }) => {
   };
 
   const getPoint = (event) => ({
-    x: Math.max(0, Math.min(360, (event.nativeEvent.locationX / padWidth) * 360)),
+    x: Math.max(0, Math.min(360, (event.nativeEvent.locationX / padWidthRef.current) * 360)),
     y: Math.max(0, Math.min(160, event.nativeEvent.locationY)),
   });
 
   const panResponder = useRef(PanResponder.create({
+    onStartShouldSetPanResponderCapture: () => true,
+    onMoveShouldSetPanResponderCapture: () => true,
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
     onPanResponderGrant: (event) => {
       const { x, y } = getPoint(event);
       activePathRef.current = `M ${x} ${y}`;
@@ -83,7 +86,9 @@ const SignaturePad = ({ onChange }) => {
     <View>
       <View
         style={styles.signaturePad}
-        onLayout={(event) => setPadWidth(event.nativeEvent.layout.width || 1)}
+        onLayout={(event) => {
+          padWidthRef.current = event.nativeEvent.layout.width || 1;
+        }}
         {...panResponder.panHandlers}
       >
         <Svg width="100%" height="160" viewBox="0 0 360 160">

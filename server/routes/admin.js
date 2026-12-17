@@ -631,6 +631,8 @@ router.get('/users', authorize('manage_users'), async (req, res) => {
       andFilters.push({ isDeleted: true });
     } else if (filterType === 'denied') {
       andFilters.push(notDeletedUserFilter, unresolvedDenialFilter);
+    } else if (filterType === 'verification') {
+      andFilters.push(notDeletedUserFilter);
     } else {
       andFilters.push(nonDeniedUserFilter);
     }

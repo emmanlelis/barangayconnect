@@ -1,6 +1,6 @@
 import { CheckCircleOutlined, CloseCircleOutlined, EyeOutlined } from '@ant-design/icons';
-import { Button, Card, Descriptions, Image, Input, Modal, Space, Table, Tag, Typography, message } from 'antd';
-import { useEffect, useState } from 'react';
+import { Button, Card, Col, Descriptions, Image, Input, Modal, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
 import { adminAPI } from '../services/api';
 
 const { Title, Text } = Typography;
@@ -21,24 +21,49 @@ const resolveDocumentUrl = (url) => {
 const VerifyUsers = () => {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [section, setSection] = useState('pending');
+  const [deniedUsers, setDeniedUsers] = useState(0);
   const [notes, setNotes] = useState('');
   const [selectedUser, setSelectedUser] = useState(null);
   const [denialMode, setDenialMode] = useState(false);
   const [savingVerification, setSavingVerification] = useState(false);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await adminAPI.getUsers({ verificationStatus: 'pending', limit: 100 });
-      if (response.data.success) setUsers(response.data.data.users || []);
+      const filters = section === 'denied'
+        ? { filterType: 'denied', limit: 100 }
+        : { filterType: 'verification', verificationStatus: 'pending', limit: 100 };
+      const response = await adminAPI.getUsers(filters);
+      if (response.data.success) {
+        setUsers(response.data.data.users || []);
+      } else {
+        message.error(response.data.message || 'Failed to load user applications');
+      }
     } catch (error) {
-      message.error(error.response?.data?.message || 'Failed to load users awaiting verification');
+      message.error(error.response?.data?.message || 'Failed to load user applications');
     } finally {
       setLoading(false);
     }
-  };
+  }, [section]);
 
-  useEffect(() => { loadUsers(); }, []);
+  const loadDeniedUserCount = useCallback(async () => {
+    try {
+      const response = await adminAPI.getUserStats();
+      if (response.data.success) {
+        setDeniedUsers(response.data.data.deniedUsers || 0);
+      } else {
+        message.error(response.data.message || 'Failed to load denied-user count');
+      }
+    } catch (error) {
+      message.error(error.response?.data?.message || 'Failed to load denied-user count');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadUsers();
+    loadDeniedUserCount();
+  }, [loadDeniedUserCount, loadUsers]);
 
   const updateVerification = async (user, status, verificationNotes = '') => {
     if (status === 'rejected' && !verificationNotes.trim()) {
@@ -53,7 +78,7 @@ const VerifyUsers = () => {
       setSelectedUser(null);
       setDenialMode(false);
       setNotes('');
-      await loadUsers();
+      await Promise.all([loadUsers(), loadDeniedUserCount()]);
     } catch (error) {
       message.error(error.response?.data?.message || 'Failed to update user verification');
     } finally {
@@ -72,6 +97,22 @@ const VerifyUsers = () => {
       title: 'Name',
       key: 'name',
       render: (_, user) => <Text strong>{user.firstName} {user.middleName || ''} {user.lastName}</Text>
+    },
+    {
+      title: 'Review status',
+      key: 'reviewStatus',
+      render: (_, user) => {
+        if (user.verificationStatus === 'pending' && user.hasUnresolvedDenial) {
+          return <Tag color="orange">Resubmitted - Pending Review</Tag>;
+        }
+        if (user.verificationStatus === 'rejected') {
+          return <Tag color="red">Denied</Tag>;
+        }
+        if (user.verificationStatus === 'needs_information') {
+          return <Tag color="gold">Needs Information</Tag>;
+        }
+        return <Tag color="blue">Pending Review</Tag>;
+      }
     },
     { title: 'Email', dataIndex: 'email', key: 'email' },
     { title: 'Phone', dataIndex: 'phoneNumber', key: 'phoneNumber' },
@@ -93,8 +134,30 @@ const VerifyUsers = () => {
     <div>
       <Title level={3}>Verify Account</Title>
       <Text type="secondary">Review registration applications and submitted identification documents. Approved users can then set up TOTP and submit blotter requests.</Text>
+      <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
+        <Col xs={24} sm={12} lg={8} xl={6}>
+          <Card>
+            <Statistic title="Denied Users" value={deniedUsers} />
+          </Card>
+        </Col>
+      </Row>
+      <Space style={{ marginTop: 16 }}>
+        <Button type={section === 'pending' ? 'primary' : 'default'} onClick={() => setSection('pending')}>
+          Verify User
+        </Button>
+        <Button type={section === 'denied' ? 'primary' : 'default'} onClick={() => setSection('denied')}>
+          Denied Accounts
+        </Button>
+      </Space>
       <Card style={{ marginTop: 16 }}>
-        <Table rowKey="_id" columns={columns} dataSource={users} loading={loading} pagination={{ pageSize: 10 }} locale={{ emptyText: 'No users awaiting verification' }} />
+        <Table
+          rowKey="_id"
+          columns={columns}
+          dataSource={users}
+          loading={loading}
+          pagination={{ pageSize: 10 }}
+          locale={{ emptyText: section === 'denied' ? 'No denied account applications' : 'No users awaiting verification' }}
+        />
       </Card>
       <Modal
         title={selectedUser ? `Account Application: ${selectedUser.firstName} ${selectedUser.lastName}` : 'Account Application'}
@@ -103,7 +166,7 @@ const VerifyUsers = () => {
         width={900}
         footer={selectedUser ? [
           <Button key="close" onClick={closeApplication} disabled={savingVerification}>Close</Button>,
-          denialMode ? (
+          section === 'pending' && (denialMode ? (
             <Button
               key="deny"
               danger
@@ -126,8 +189,8 @@ const VerifyUsers = () => {
             >
               Deny
             </Button>
-          ),
-          !denialMode && (
+          )),
+          section === 'pending' && !denialMode && (
             <Button
               key="approve"
               type="primary"
@@ -161,6 +224,9 @@ const VerifyUsers = () => {
               <Descriptions.Item label="Submitted">
                 {selectedUser.createdAt ? new Date(selectedUser.createdAt).toLocaleString() : 'N/A'}
               </Descriptions.Item>
+              {selectedUser.verificationNotes && (
+                <Descriptions.Item label="Review note" span={2}>{selectedUser.verificationNotes}</Descriptions.Item>
+              )}
             </Descriptions>
 
             <Space align="start" size="large" wrap style={{ marginTop: 20 }}>

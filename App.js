@@ -14,13 +14,14 @@ import ProfileScreen from './screens/ProfileScreen';
 
 function Root() {
   const { user, isLoading } = useAuth();
+  const isAuthenticated = Boolean(user);
   const [currentRoute, setCurrentRoute] = useState({ screen: 'Login', params: {} });
   const [history, setHistory] = useState([]);
 
   useEffect(() => {
     setHistory([]);
-    setCurrentRoute({ screen: user ? 'Home' : 'Login', params: {} });
-  }, [user]);
+    setCurrentRoute({ screen: isAuthenticated ? 'Home' : 'Login', params: {} });
+  }, [isAuthenticated]);
 
   if (isLoading) return <LoadingScreen />;
 
