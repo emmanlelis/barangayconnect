@@ -23,7 +23,10 @@ router.put('/profile', [
   body('lastName').optional().notEmpty().withMessage('Last name cannot be empty'),
   body('email').optional().isEmail().withMessage('Please provide a valid email'),
   body('phoneNumber').optional().notEmpty().withMessage('Phone number cannot be empty'),
-  body('address').optional().isObject().withMessage('Address must be an object')
+  body('address').optional().isObject().withMessage('Address must be an object'),
+  body('dateOfBirth').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format'),
+  body('occupation').optional({ checkFalsy: true }).isString().isLength({ max: 100 }).withMessage('Occupation cannot exceed 100 characters'),
+  body('idDocumentUrl').optional({ nullable: true }).isString().isLength({ max: 2048 }).withMessage('ID document URL is too long')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -35,7 +38,18 @@ router.put('/profile', [
       });
     }
 
-    const { firstName, middleName, lastName, email, phoneNumber, address, profilePicture } = req.body;
+    const {
+      firstName,
+      middleName,
+      lastName,
+      email,
+      phoneNumber,
+      address,
+      profilePicture,
+      dateOfBirth,
+      occupation,
+      idDocumentUrl
+    } = req.body;
     
     const user = await User.findById(req.user._id);
     
@@ -68,6 +82,9 @@ router.put('/profile', [
     if (phoneNumber) user.phoneNumber = phoneNumber;
     if (address) user.address = { ...user.address, ...address };
     if (profilePicture !== undefined) user.profilePicture = profilePicture || null;
+    if (dateOfBirth !== undefined) user.dateOfBirth = dateOfBirth ? new Date(dateOfBirth) : null;
+    if (occupation !== undefined) user.occupation = occupation.trim();
+    if (idDocumentUrl !== undefined) user.idDocumentUrl = idDocumentUrl || null;
 
     const changeLog = buildAccountChangeLog({
       beforeUser,
@@ -104,6 +121,9 @@ router.put('/profile', [
           phoneNumber: user.phoneNumber,
           address: user.address,
           profilePicture: user.profilePicture,
+          dateOfBirth: user.dateOfBirth,
+          occupation: user.occupation,
+          idDocumentUrl: user.idDocumentUrl,
           isVerified: user.isVerified,
           accountChanges: user.accountChanges || []
         }

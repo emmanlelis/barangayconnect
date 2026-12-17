@@ -104,13 +104,22 @@ const UserManagement = () => {
       const pageSize = options.pageSize ?? pagination.pageSize;
       const search = options.search ?? searchText;
       const normalizedSearch = typeof search === 'string' ? search.trim() : '';
-
-      const response = await adminAPI.getUsers({
+      const filters = {
         page,
         limit: pageSize,
         search: normalizedSearch || undefined,
-        filterType: userSection === 'recently-deleted' ? 'recently-deleted' : 'active',
-        verificationStatus: 'verified'
+        filterType: userSection === 'recently-deleted'
+          ? 'recently-deleted'
+          : userSection === 'denied'
+            ? 'denied'
+            : 'active',
+      };
+      if (userSection === 'active') {
+        filters.verificationStatus = 'verified';
+      }
+
+      const response = await adminAPI.getUsers({
+        ...filters
       });
 
       if (response.data.success) {
@@ -572,11 +581,27 @@ const UserManagement = () => {
       title: 'Status',
       dataIndex: 'isActive',
       key: 'status',
-      render: (isActive, record) => (
-        <Tag color={isActive ? 'green' : 'red'}>
-          {isActive ? 'Active' : 'Inactive'}
-        </Tag>
-      ),
+      render: (isActive, record) => {
+        if (userSection === 'denied') {
+          const label = record.verificationStatus === 'rejected'
+            ? 'Denied'
+            : record.verificationStatus === 'needs_information'
+              ? 'Needs Information'
+              : 'Resubmitted - Pending Review';
+          const color = record.verificationStatus === 'rejected'
+            ? 'red'
+            : record.verificationStatus === 'needs_information'
+              ? 'gold'
+              : 'orange';
+          return <Tag color={color}>{label}</Tag>;
+        }
+
+        return (
+          <Tag color={isActive ? 'green' : 'red'}>
+            {isActive ? 'Active' : 'Inactive'}
+          </Tag>
+        );
+      },
     },
     {
       title: 'Deleted At',
@@ -657,7 +682,7 @@ const UserManagement = () => {
       </div>
       
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={6}>
+        <Col xs={24} sm={12} lg={8} xl={4}>
           <Card>
             <Statistic
               title="Total Users"
@@ -667,7 +692,7 @@ const UserManagement = () => {
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} lg={8} xl={4}>
           <Card>
             <Statistic
               title="Active Users"
@@ -677,7 +702,7 @@ const UserManagement = () => {
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} lg={8} xl={4}>
           <Card>
             <Statistic
               title="New Users (30 days)"
@@ -687,7 +712,17 @@ const UserManagement = () => {
             />
           </Card>
         </Col>
-        <Col span={6}>
+        <Col xs={24} sm={12} lg={8} xl={4}>
+          <Card>
+            <Statistic
+              title="Denied Users"
+              value={stats.deniedUsers || 0}
+              prefix={<UserOutlined />}
+              valueStyle={{ color: '#cf1322' }}
+            />
+          </Card>
+        </Col>
+        <Col xs={24} sm={12} lg={8} xl={4}>
           <Card>
             <Statistic
               title="Users Today"
@@ -710,6 +745,16 @@ const UserManagement = () => {
             }}
           >
             Active Users
+          </Button>
+          <Button
+            type={userSection === 'denied' ? 'primary' : 'default'}
+            onClick={() => {
+              setUserSection('denied');
+              setSearchText('');
+              setPagination((prev) => ({ ...prev, current: 1 }));
+            }}
+          >
+            Denied Accounts
           </Button>
           <Button
             type={userSection === 'recently-deleted' ? 'primary' : 'default'}

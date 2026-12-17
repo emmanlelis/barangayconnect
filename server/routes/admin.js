@@ -39,6 +39,18 @@ const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const notDeletedUserFilter = {
   $or: [{ isDeleted: false }, { isDeleted: { $exists: false } }]
 };
+const unresolvedDenialFilter = {
+  $or: [
+    { hasUnresolvedDenial: true },
+    { verificationStatus: 'rejected' }
+  ]
+};
+const nonDeniedUserFilter = {
+  $and: [
+    notDeletedUserFilter,
+    { $nor: unresolvedDenialFilter.$or }
+  ]
+};
 const manualBlotterSubcategories = {
   'Civil & Financial Disputes (Subject to KP Mediation)': [
     'Collection of Sum of Money / Unpaid Debt',
@@ -617,8 +629,10 @@ router.get('/users', authorize('manage_users'), async (req, res) => {
 
     if (filterType === 'recently-deleted') {
       andFilters.push({ isDeleted: true });
+    } else if (filterType === 'denied') {
+      andFilters.push(notDeletedUserFilter, unresolvedDenialFilter);
     } else {
-      andFilters.push(notDeletedUserFilter);
+      andFilters.push(nonDeniedUserFilter);
     }
 
     if (req.query.verificationStatus) {
@@ -770,12 +784,27 @@ router.put('/users/:id/verification', authorize('manage_users'), async (req, res
     user.verificationStatus = status;
     user.isVerified = status === 'verified';
     user.verificationNotes = typeof notes === 'string' ? notes.trim() : '';
+    if (status === 'rejected') {
+      user.hasUnresolvedDenial = true;
+    } else if (status === 'verified') {
+      user.hasUnresolvedDenial = false;
+    }
     user.verifiedAt = status === 'verified' ? new Date() : undefined;
     user.verifiedBy = status === 'verified' ? req.admin._id : undefined;
     if (status === 'rejected') {
       user.authenticatorSecret = null;
     }
     await user.save();
+
+    if (status === 'rejected') {
+      await createNotification({
+        recipient: user._id,
+        type: 'account_application_rejected',
+        title: 'Account Application Denied',
+        message: `Your account application was denied. Admin reason: ${user.verificationNotes} You can update your details and re-upload your ID, then resubmit for review.`,
+        metadata: { verificationStatus: status }
+      });
+    }
 
     res.json({
       success: true,
@@ -793,12 +822,15 @@ router.put('/users/:id/verification', authorize('manage_users'), async (req, res
 // @access  Private (Admin)
 router.get('/users/stats', authorize('manage_users'), async (req, res) => {
   try {
-    const totalUsers = await User.countDocuments(notDeletedUserFilter);
-    const activeUsers = await User.countDocuments({ ...notDeletedUserFilter, isActive: true });
-    const inactiveUsers = await User.countDocuments({ ...notDeletedUserFilter, isActive: false });
+    const totalUsers = await User.countDocuments(nonDeniedUserFilter);
+    const activeUsers = await User.countDocuments({ ...nonDeniedUserFilter, isActive: true });
+    const inactiveUsers = await User.countDocuments({ ...nonDeniedUserFilter, isActive: false });
     const deletedUsers = await User.countDocuments({ isDeleted: true });
+    const deniedUsers = await User.countDocuments({
+      $and: [notDeletedUserFilter, unresolvedDenialFilter]
+    });
     const newUsersThisMonth = await User.countDocuments({
-      ...notDeletedUserFilter,
+      ...nonDeniedUserFilter,
       createdAt: {
         $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
       }
@@ -811,6 +843,7 @@ router.get('/users/stats', authorize('manage_users'), async (req, res) => {
         activeUsers,
         inactiveUsers,
         newUsersThisMonth,
+        deniedUsers,
         deletedUsers,
         newUsers30Days: newUsersThisMonth
       }

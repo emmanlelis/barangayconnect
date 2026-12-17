@@ -48,6 +48,13 @@ router.post('/', optionalAuth, [
 
     const { title, description, category, priority, location, coordinates, isAnonymous, anonymousContact, images, isFilingComplaintAgainstSomeone, respondentName, respondentRelationship, respondentAddress } = req.body;
 
+    if (req.user && (!req.user.isVerified || req.user.verificationStatus !== 'verified')) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your account must be verified before submitting a blotter.'
+      });
+    }
+
     let complaintData = {
       title,
       description,

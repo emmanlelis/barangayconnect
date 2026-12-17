@@ -5,7 +5,7 @@ const { body, validationResult } = require('express-validator');
 const { authenticator } = require('otplib');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
-const { protectUser, protectAdmin } = require('../middleware/auth');
+const { protectUser, protectAdmin, optionalAuth } = require('../middleware/auth');
 const {
   getMailTransport,
   getMailSettingsResponse,
@@ -134,12 +134,18 @@ const createLoginSetup = (account, accountType = 'user') => {
 const buildUserResponse = (user) => ({
   id: user._id,
   firstName: user.firstName,
+  middleName: user.middleName,
   lastName: user.lastName,
+  dateOfBirth: user.dateOfBirth,
+  occupation: user.occupation,
   email: user.email,
   phoneNumber: user.phoneNumber,
   address: user.address,
   isVerified: user.isVerified,
-  profilePicture: user.profilePicture
+  verificationStatus: user.verificationStatus,
+  verificationNotes: user.verificationNotes,
+  profilePicture: user.profilePicture,
+  idDocumentUrl: user.idDocumentUrl
 });
 
 const buildAdminResponse = (admin) => ({
@@ -160,6 +166,8 @@ const buildRegistrationUserPayload = (payload = {}) => ({
   email: normalizeEmail(payload.email) || undefined,
   password: payload.password,
   phoneNumber: normalizePhoneNumber(payload.phoneNumber) || payload.phoneNumber,
+  dateOfBirth: payload.dateOfBirth ? new Date(`${payload.dateOfBirth}T00:00:00.000Z`) : null,
+  occupation: String(payload.occupation || '').trim(),
   authenticatorSecret: payload.authenticatorSecret || null,
   address: payload.address,
   profilePicture: payload.profilePicture || null,
@@ -181,23 +189,15 @@ const createRegisteredUser = async (registrationPayload) => {
 
   const user = await User.create({
     ...userPayload,
-    isVerified: true
+    isVerified: false,
+    verificationStatus: 'pending'
   });
 
   const token = generateToken(user._id);
 
   return {
     token,
-    user: {
-      id: user._id,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      email: user.email,
-      phoneNumber: user.phoneNumber,
-      address: user.address,
-      profilePicture: user.profilePicture,
-      isVerified: user.isVerified
-    }
+    user: buildUserResponse(user)
   };
 };
 
@@ -207,6 +207,8 @@ const registrationValidator = [
   body('lastName').notEmpty().withMessage('Last name is required'),
   body('email').optional({ checkFalsy: true }).trim().isEmail().withMessage('Please provide a valid email'),
   body('password').optional({ checkFalsy: true }).isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('dateOfBirth').optional({ checkFalsy: true }).isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format'),
+  body('occupation').optional({ checkFalsy: true }).trim().isLength({ max: 100 }).withMessage('Occupation cannot exceed 100 characters'),
   body('phoneNumber').notEmpty().withMessage('Phone number is required'),
   body('address.barangay').notEmpty().withMessage('Barangay is required'),
   body('address.purok').notEmpty().withMessage('Purok is required')
@@ -216,7 +218,11 @@ const registrationValidator = [
 // @route   POST /api/auth/register
 // @access  Public
 router.post('/register', [
-  ...registrationValidator
+  ...registrationValidator,
+  body('password').notEmpty().withMessage('Password is required').isLength({ min: 6 }).withMessage('Password must be at least 6 characters'),
+  body('confirmPassword').notEmpty().withMessage('Password confirmation is required'),
+  body('dateOfBirth').notEmpty().withMessage('Date of birth is required').isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format'),
+  body('idDocumentUrl').notEmpty().withMessage('A valid ID photo is required')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -228,7 +234,14 @@ router.post('/register', [
       });
     }
 
-    const { email } = req.body;
+    const { email, password, confirmPassword } = req.body;
+    if (password !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Passwords do not match'
+      });
+    }
+
     const normalizedEmail = normalizeEmail(email);
 
     if (await isExistingEmail(normalizedEmail)) {
@@ -253,6 +266,101 @@ router.post('/register', [
     res.status(500).json({
       success: false,
       message: 'Server error during registration'
+    });
+  }
+});
+
+router.post('/register/resubmit', optionalAuth, [
+  ...registrationValidator,
+  body('dateOfBirth').notEmpty().withMessage('Date of birth is required').isISO8601({ strict: true }).withMessage('Date of birth must use YYYY-MM-DD format'),
+  body('idDocumentUrl').notEmpty().withMessage('A valid ID photo is required')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const { identifier, currentPassword, password, confirmPassword, email, phoneNumber } = req.body;
+    if (password && confirmPassword !== undefined && password !== confirmPassword) {
+      return res.status(400).json({ success: false, message: 'Passwords do not match' });
+    }
+
+    let user;
+    if (req.user) {
+      user = await User.findById(req.user._id).select('+password +authenticatorSecret');
+    } else {
+      if (!identifier || !currentPassword) {
+        return res.status(400).json({
+          success: false,
+          message: 'Login credentials are required to resubmit this application'
+        });
+      }
+
+      const normalizedIdentifier = String(identifier).trim();
+      const targetEmail = normalizeEmail(normalizedIdentifier);
+      const targetPhone = normalizePhoneNumber(normalizedIdentifier);
+      user = await User.findOne(
+        normalizedIdentifier.includes('@')
+          ? { email: targetEmail, isDeleted: { $ne: true } }
+          : { phoneNumber: targetPhone || normalizedIdentifier, isDeleted: { $ne: true } }
+      ).select('+password +authenticatorSecret');
+
+      if (!user || !user.isActive || !user.password || !(await user.matchPassword(currentPassword))) {
+        return res.status(401).json({ success: false, message: 'Invalid account credentials' });
+      }
+    }
+
+    if (!user || !user.isActive || user.isDeleted || user.isVerified || user.verificationStatus !== 'rejected') {
+      return res.status(409).json({
+        success: false,
+        message: 'Only denied applications can be resubmitted.'
+      });
+    }
+
+    const normalizedEmail = normalizeEmail(email);
+    if (normalizedEmail && await User.exists({ email: normalizedEmail, _id: { $ne: user._id } })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Email is already registered to another account.'
+      });
+    }
+
+    const normalizedPhone = normalizePhoneNumber(phoneNumber) || phoneNumber;
+    if (await User.exists({ phoneNumber: normalizedPhone, _id: { $ne: user._id } })) {
+      return res.status(409).json({
+        success: false,
+        message: 'Phone number is already registered to another account.'
+      });
+    }
+
+    const registrationPayload = buildRegistrationUserPayload(req.body);
+    delete registrationPayload.password;
+    Object.assign(user, registrationPayload, {
+      isVerified: false,
+      verificationStatus: 'pending',
+      verificationNotes: '',
+      hasUnresolvedDenial: true,
+      verifiedAt: undefined,
+      verifiedBy: undefined,
+      authenticatorSecret: null
+    });
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Application resubmitted for admin verification',
+      data: { user: buildUserResponse(user) }
+    });
+  } catch (error) {
+    console.error('Registration resubmission error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while resubmitting application'
     });
   }
 });
@@ -612,6 +720,39 @@ router.post('/login', [
       });
     }
 
+    if (user.verificationStatus === 'rejected') {
+      user.lastLogin = new Date();
+      await user.save();
+
+      const token = generateToken(user._id);
+      return res.json({
+        success: true,
+        message: 'Application denied',
+        data: {
+          token,
+          isAdmin: false,
+          user: buildUserResponse(user),
+          applicationDenied: true
+        }
+      });
+    }
+
+    if (user.verificationStatus !== 'verified' || user.isVerified !== true) {
+      user.lastLogin = new Date();
+      await user.save();
+
+      const token = generateToken(user._id);
+      return res.json({
+        success: true,
+        message: 'Login successful. Your account is awaiting verification.',
+        data: {
+          token,
+          isAdmin: false,
+          user: buildUserResponse(user)
+        }
+      });
+    }
+
     if (!user.authenticatorSecret) {
       const setup = createLoginSetup(user);
       return res.status(200).json({
@@ -794,11 +935,16 @@ router.get('/me', protectUser, async (req, res) => {
           firstName: user.firstName,
           middleName: user.middleName,
           lastName: user.lastName,
+          dateOfBirth: user.dateOfBirth,
+          occupation: user.occupation,
           email: user.email,
           phoneNumber: user.phoneNumber,
           address: user.address,
           isVerified: user.isVerified,
+          verificationStatus: user.verificationStatus,
+          verificationNotes: user.verificationNotes,
           profilePicture: user.profilePicture,
+          idDocumentUrl: user.idDocumentUrl,
           createdAt: user.createdAt,
           accountChanges: user.accountChanges || []
         }

@@ -81,6 +81,11 @@ const userSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  hasUnresolvedDenial: {
+    type: Boolean,
+    default: false,
+    index: true
+  },
   verifiedAt: Date,
   verifiedBy: {
     type: mongoose.Schema.Types.ObjectId,
