@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
   Platform,
   StatusBar,
 } from 'react-native';
+import { useAuth } from '../context/AuthContext';
 import { notificationAPI } from '../services/api';
 
 const getNotificationAccent = (type) => {
@@ -22,6 +23,7 @@ const getNotificationAccent = (type) => {
     case 'blotter_mediation_1_scheduled':
     case 'blotter_mediation_2_scheduled':
     case 'blotter_mediation_3_scheduled':
+    case 'blotter_mediation_scheduled':
       return { color: '#f59e0b', icon: '📅' };
     case 'blotter_lupon':
       return { color: '#0f766e', icon: '🏛️' };
@@ -31,6 +33,8 @@ const getNotificationAccent = (type) => {
       return { color: '#dc2626', icon: '⚠️' };
     case 'profile_updated':
       return { color: '#0ea5e9', icon: '👤' };
+    case 'account_application_rejected':
+      return { color: '#dc2626', icon: '⚠️' };
     case 'password_changed':
       return { color: '#111827', icon: '🔐' };
     default:
@@ -47,6 +51,7 @@ const getNotificationRoute = (item) => {
     case 'blotter_mediation_1_scheduled':
     case 'blotter_mediation_2_scheduled':
     case 'blotter_mediation_3_scheduled':
+    case 'blotter_mediation_scheduled':
     case 'blotter_lupon':
     case 'blotter_resolved':
     case 'blotter_no_show':
@@ -60,16 +65,13 @@ const getNotificationRoute = (item) => {
 };
 
 const NotificationsScreen = ({ navigation }) => {
+  const { user } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    loadNotifications();
-  }, []);
-
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async () => {
     setLoading(true);
     try {
       const response = await notificationAPI.getMyNotifications();
@@ -85,7 +87,11 @@ const NotificationsScreen = ({ navigation }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -115,6 +121,15 @@ const NotificationsScreen = ({ navigation }) => {
   const handlePress = async (item) => {
     if (!item.isRead) {
       await markAsRead(item._id);
+    }
+
+    if (item.type === 'account_application_rejected') {
+      navigation.navigate('Register', {
+        resubmission: true,
+        initialData: user,
+        verificationNotes: user?.verificationNotes || item.message,
+      });
+      return;
     }
 
     navigation.navigate(getNotificationRoute(item));

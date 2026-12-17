@@ -1,23 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  RefreshControl,
-  Alert,
-  Image,
-  Platform,
-  StatusBar,
+    Alert,
+    Image,
+    Platform,
+    RefreshControl,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { userAPI } from '../services/api';
+import { resolveApiAssetUrl, userAPI } from '../services/api';
 
-const DashboardTile = ({ title, description, icon, color, onPress }) => (
+const DashboardTile = ({ title, description, icon, color, onPress, disabled = false }) => (
   <TouchableOpacity
-    style={[styles.tile, { backgroundColor: color }]}
+    style={[styles.tile, { backgroundColor: color }, disabled && styles.tileDisabled]}
     onPress={onPress}
+    disabled={disabled}
+    accessibilityState={{ disabled }}
     activeOpacity={0.8}
   >
     <Text style={styles.tileIcon}>{icon}</Text>
@@ -40,6 +42,8 @@ const DashboardStat = ({ title, value, onPress, theme }) => (
 
 const HomeScreen = ({ navigation }) => {
   const { user, logout, refreshProfile } = useAuth();
+  const isVerified = user?.isVerified === true && user?.verificationStatus === 'verified';
+  const isApplicationRejected = user?.verificationStatus === 'rejected';
   const [stats, setStats] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -61,7 +65,7 @@ const HomeScreen = ({ navigation }) => {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await loadUserStats();
+    await Promise.all([loadUserStats(), refreshProfile()]);
     setRefreshing(false);
   };
 
@@ -95,61 +99,38 @@ const HomeScreen = ({ navigation }) => {
 
   const statCards = stats ? [
     {
-      title: 'Blotters',
+      title: 'All Blotters',
       value: stats.totalBlotters ?? stats.totalComplaints ?? 0,
       route: 'Status',
       params: { initialFilter: 'All' },
       theme: { background: '#eef4ff', border: '#c9d8ff', accent: '#2457d6' },
     },
     {
-      title: 'Pending',
-      value: stats.pendingBlotters ?? stats.pendingComplaints ?? 0,
+      title: 'Ongoing Blotters',
+      value: stats.ongoingBlotters ?? stats.inProgressBlotters ?? 0,
       route: 'Status',
-      params: { initialFilter: 'Pending' },
-      theme: { background: '#fff4e5', border: '#ffd8a8', accent: '#d97706' },
-    },
-    {
-      title: 'In Progress',
-      value: stats.inProgressBlotters ?? stats.inProgressComplaints ?? 0,
-      route: 'Status',
-      params: { initialFilter: 'In Progress' },
+      params: { initialFilter: 'Ongoing' },
       theme: { background: '#ecfdf3', border: '#bbf7d0', accent: '#15803d' },
     },
     {
-      title: 'Closed - Resolved',
-      value: stats.closedResolvedBlotters ?? stats.resolvedComplaints ?? 0,
+      title: 'Closed Blotters',
+      value: stats.closedBlotters ?? ((stats.closedResolvedBlotters || 0) + (stats.closedNoShowBlotters || 0)),
       route: 'Status',
-      params: { initialFilter: 'Resolved' },
+      params: { initialFilter: 'Closed' },
       theme: { background: '#f5f3ff', border: '#ddd6fe', accent: '#7c3aed' },
     },
     {
-      title: 'Closed - No Show',
-      value: stats.closedNoShowBlotters ?? 0,
-      route: 'Status',
-      params: { initialFilter: 'No Show' },
-      theme: { background: '#fff1f2', border: '#fecdd3', accent: '#be123c' },
-    },
-    {
-      title: 'My Received Blotter',
+      title: 'My Received Blotters',
       value: stats.receivedBlotters ?? 0,
       route: 'ReceivedBlotter',
       params: { initialStatus: 'All' },
       theme: { background: '#ecfeff', border: '#a5f3fc', accent: '#0891b2' },
     },
-    {
-      title: 'Lupon ng Tagapamayapa',
-      value: stats.luponBlotters ?? 0,
-      route: 'ReceivedBlotter',
-      params: { initialStatus: 'lupon' },
-      theme: { background: '#fff7ed', border: '#fed7aa', accent: '#ea580c' },
-    },
   ] : [];
 
   const getProfileImage = () => {
-    if (user?.profilePicture) {
-      return { uri: user.profilePicture };
-    }
-    return null;
+    const profilePictureUrl = resolveApiAssetUrl(user?.profilePicture);
+    return profilePictureUrl ? { uri: profilePictureUrl } : null;
   };
 
   return (
@@ -207,6 +188,31 @@ const HomeScreen = ({ navigation }) => {
         )}
       </View>
 
+      {!isVerified && (
+        <View style={[styles.accountStatusNotice, isApplicationRejected && styles.accountRejectedNotice]}>
+          <Text style={[styles.accountStatusTitle, isApplicationRejected && styles.accountRejectedTitle]}>
+            {isApplicationRejected ? 'Your account application was denied' : 'Your account is awaiting verification'}
+          </Text>
+          <Text style={[styles.accountStatusMessage, isApplicationRejected && styles.accountRejectedMessage]}>
+            {isApplicationRejected
+              ? (user?.verificationNotes || 'Please update your details and ID, then resubmit your application.')
+              : 'You can access your profile while the Barangay Secretary reviews your registration. Blotter submission will be available after approval.'}
+          </Text>
+          {isApplicationRejected && (
+            <TouchableOpacity
+              style={styles.resubmitButton}
+              onPress={() => navigation.navigate('Register', {
+                resubmission: true,
+                initialData: user,
+                verificationNotes: user.verificationNotes,
+              })}
+            >
+              <Text style={styles.resubmitButtonText}>Update and Resubmit</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       <View style={styles.dashboardContainer}>
         <Text style={styles.sectionTitle}>Menu</Text>
         
@@ -214,9 +220,10 @@ const HomeScreen = ({ navigation }) => {
           <View style={styles.tileColumn}>
             <DashboardTile
               title="Submit Blotter"
-              description="Report issues or concerns"
+              description={isVerified ? 'Report issues or concerns' : 'Available after admin verifies your account'}
               icon="📝"
-              color="#007AFF"
+              color={isVerified ? '#007AFF' : '#9ca3af'}
+              disabled={!isVerified}
               onPress={() => navigation.navigate('Blotter')}
             />
             
@@ -265,6 +272,49 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 0) + 14 : 20,
     paddingBottom: 10,
+  },
+  accountStatusNotice: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+    backgroundColor: '#fffbeb',
+  },
+  accountRejectedNotice: {
+    borderColor: '#fca5a5',
+    backgroundColor: '#fef2f2',
+  },
+  accountStatusTitle: {
+    color: '#92400e',
+    fontSize: 15,
+    fontWeight: '700',
+    marginBottom: 5,
+  },
+  accountRejectedTitle: {
+    color: '#991b1b',
+  },
+  accountStatusMessage: {
+    color: '#78350f',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  accountRejectedMessage: {
+    color: '#7f1d1d',
+  },
+  resubmitButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#b91c1c',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginTop: 12,
+  },
+  resubmitButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
   },
   headerTop: {
     flexDirection: 'row',
@@ -411,6 +461,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.15,
     shadowRadius: 4,
     elevation: 4,
+  },
+  tileDisabled: {
+    opacity: 0.8,
   },
   tileIcon: {
     fontSize: 28,

@@ -9,6 +9,31 @@ const API_BASE_URL =
     ? 'http://10.0.2.2:5000/api'
     : 'http://localhost:5000/api');
 
+export const resolveApiAssetUrl = (value) => {
+  if (!value || typeof value !== 'string') {
+    return '';
+  }
+
+  if (/^(https?:|data:|file:|content:)/i.test(value)) {
+    return value;
+  }
+
+  const apiOrigin = API_BASE_URL.replace(/\/api\/?:?$/, '');
+  const normalizedPath = value.replace(/\\/g, '/');
+
+  if (normalizedPath.startsWith('/uploads/')) {
+    return `${apiOrigin}${normalizedPath}`;
+  }
+
+  if (normalizedPath.startsWith('uploads/')) {
+    return `${apiOrigin}/${normalizedPath}`;
+  }
+
+  return normalizedPath.startsWith('/')
+    ? `${apiOrigin}${normalizedPath}`
+    : `${apiOrigin}/${normalizedPath}`;
+};
+
 // Create axios instance
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -58,8 +83,9 @@ export const authAPI = {
   register: async (userData) => {
     try {
       const response = await api.post('/auth/register', userData);
-      if (response.data.success) {
+      if (response.data.success && response.data.data.token) {
         await SecureStore.setItemAsync('authToken', response.data.data.token);
+        await SecureStore.setItemAsync('isAdmin', 'false');
         await SecureStore.setItemAsync('userInfo', JSON.stringify(response.data.data.user));
       }
       return response.data;
@@ -68,28 +94,12 @@ export const authAPI = {
     }
   },
 
-  // Start authenticator setup before completing registration
-  sendRegistrationOtp: async (userData) => {
+  resubmitRegistration: async (userData) => {
     try {
-      const response = await api.post('/auth/register/send-otp', userData);
+      const response = await api.post('/auth/register/resubmit', userData);
       return response.data;
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to create authenticator setup' };
-    }
-  },
-
-  // Verify authenticator code and complete registration
-  verifyRegistrationOtp: async (verificationData) => {
-    try {
-      const response = await api.post('/auth/register/verify-otp', verificationData);
-      if (response.data.success) {
-        await SecureStore.setItemAsync('authToken', response.data.data.token);
-        await SecureStore.setItemAsync('isAdmin', 'false');
-        await SecureStore.setItemAsync('userInfo', JSON.stringify(response.data.data.user));
-      }
-      return response.data;
-    } catch (error) {
-      throw error.response?.data || { message: 'Failed to verify authenticator code' };
+      throw error.response?.data || { message: 'Failed to resubmit registration' };
     }
   },
 
@@ -250,7 +260,12 @@ export const complaintAPI = {
       const response = await api.get('/complaints/my', { params: filters });
       return response.data;
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to get blotters' };
+      const responseData = error.response?.data;
+      throw {
+        message: responseData?.message || error.message || 'Failed to get blotters',
+        error: responseData?.error,
+        status: error.response?.status
+      };
     }
   },
 
@@ -277,6 +292,19 @@ export const complaintAPI = {
 
 // Upload Services
 export const uploadAPI = {
+  uploadPublicId: async (formData) => {
+    try {
+      const response = await api.post('/upload/public-id', formData, {
+        headers: {
+          'Content-Type': false,
+        },
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || error;
+    }
+  },
+
   // Upload single image
   uploadSingle: async (formData) => {
     try {
@@ -319,6 +347,19 @@ export const uploadAPI = {
     }
   },
 
+  uploadComplaintEvidence: async (formData) => {
+    try {
+      const response = await api.post('/upload/complaint-evidence', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      });
+      return response.data;
+    } catch (error) {
+      throw error.response?.data || { message: 'Failed to upload blotter evidence' };
+    }
+  },
+
   // Upload profile picture
   uploadProfilePicture: async (formData) => {
     try {
@@ -338,12 +379,12 @@ export const uploadAPI = {
     try {
       const response = await api.post('/upload/public-profile', formData, {
         headers: {
-          'Content-Type': 'multipart/form-data',
+          'Content-Type': false,
         },
       });
       return response.data;
     } catch (error) {
-      throw error.response?.data || { message: 'Failed to upload profile picture' };
+      throw error.response?.data || error;
     }
   }
 };

@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
+  Image,
   TouchableOpacity,
   ScrollView,
   StyleSheet,
@@ -11,51 +12,149 @@ import {
   StatusBar,
   Linking,
 } from 'react-native';
-import { complaintAPI } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+import { complaintAPI, resolveApiAssetUrl } from '../services/api';
+
+const STATUS_FILTERS = ['All', 'Ongoing', 'Closed', 'Pangkat Tagapagkasundo'];
+const ACTIVE_BLOTTER_STATUSES = new Set([
+  'new',
+  'ongoing',
+  'ongoing-no-mediation',
+  'ongoing-2nd',
+  'ongoing-3rd',
+]);
+const CLOSED_BLOTTER_STATUSES = new Set(['resolved', 'no-show', 'certificate-action']);
+
+const formatScheduleDate = (value) => {
+  if (!value) return '';
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
+};
+
+const normalizeStatusFilter = (filter) => {
+  if (STATUS_FILTERS.includes(filter)) return filter;
+  if (['Pending', 'In Progress', 'Under Review'].includes(filter)) return 'Ongoing';
+  if (['Resolved', 'No Show', 'Closed'].includes(filter)) return 'Closed';
+  if (['Lupon', 'Pangkat', 'Pangkat Tagapamayapa', 'Lupon ng Tagapamayapa'].includes(filter)) {
+    return 'Pangkat Tagapagkasundo';
+  }
+  return 'All';
+};
+
+const getComplaintStatusGroup = (complaint) => {
+  const blotterStatus = complaint.blotterUpdate?.blotterStatus?.toLowerCase();
+
+  if (blotterStatus === 'lupon') return 'Pangkat Tagapagkasundo';
+  if (
+    CLOSED_BLOTTER_STATUSES.has(blotterStatus)
+    || ['Resolved', 'No Show', 'Closed'].includes(complaint.status)
+  ) {
+    return 'Closed';
+  }
+  if (
+    ACTIVE_BLOTTER_STATUSES.has(blotterStatus)
+    || ['Pending', 'In Progress', 'Under Review'].includes(complaint.status)
+  ) {
+    return 'Ongoing';
+  }
+  return null;
+};
 
 const StatusScreen = ({ navigation, route }) => {
+  const { user } = useAuth();
+  const isVerified = user?.isVerified === true && user?.verificationStatus === 'verified';
   const [complaints, setComplaints] = useState([]);
-  const [selectedFilter, setSelectedFilter] = useState(route?.params?.initialFilter || 'All');
+  const [selectedFilter, setSelectedFilter] = useState(
+    normalizeStatusFilter(route?.params?.initialFilter)
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
-  const filters = ['All', 'Pending', 'In Progress', 'Resolved', 'No Show'];
-
-  useEffect(() => {
-    loadComplaints();
-  }, [selectedFilter]);
-
-  useEffect(() => {
-    if (route?.params?.initialFilter) {
-      setSelectedFilter(route.params.initialFilter);
-    }
-  }, [route?.params?.initialFilter]);
-
-  const loadComplaints = async () => {
+  const loadComplaints = useCallback(async () => {
     setIsLoading(true);
     try {
-      const filters = selectedFilter === 'All' ? {} : { status: selectedFilter };
-      const response = await complaintAPI.getMyComplaints(filters);
-      
-      if (response.success) {
-        setComplaints(response.data.complaints);
-      } else {
-        Alert.alert('Error', response.message || 'Failed to load blotters');
+      const complaintsById = new Map();
+      const limit = 50;
+      let page = 1;
+      let hasNextPage = true;
+
+      while (hasNextPage) {
+        const response = await complaintAPI.getMyComplaints({ page, limit });
+
+        if (!response.success) {
+          Alert.alert('Error', response.message || 'Failed to load blotters');
+          return;
+        }
+
+        const pageComplaints = response.data?.complaints;
+        if (!Array.isArray(pageComplaints)) {
+          throw new Error('The server returned an invalid blotter list');
+        }
+
+        pageComplaints.forEach((complaint) => {
+          const caseNumber = complaint.blotterUpdate?.caseNumber?.trim().toLowerCase();
+          const key = caseNumber ? `case:${caseNumber}` : `id:${complaint._id}`;
+          if (!complaintsById.has(key)) {
+            complaintsById.set(key, complaint);
+          }
+        });
+
+        hasNextPage = response.data?.pagination?.hasNext === true;
+        page += 1;
       }
+
+      const nextComplaints = [...complaintsById.values()].sort(
+        (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
+      );
+      setComplaints(nextComplaints);
+      setSelectedComplaint((currentComplaint) => {
+        if (!currentComplaint) return currentComplaint;
+
+        const caseNumber = currentComplaint.blotterUpdate?.caseNumber?.trim().toLowerCase();
+        return nextComplaints.find((complaint) => complaint._id === currentComplaint._id)
+          || (caseNumber
+            ? nextComplaints.find(
+              (complaint) => complaint.blotterUpdate?.caseNumber?.trim().toLowerCase() === caseNumber
+            )
+            : null)
+          || currentComplaint;
+      });
     } catch (error) {
       console.error('Load blotters error:', error);
-      Alert.alert('Error', 'Failed to load blotters');
+      const detail = error?.error ? `\n${error.error}` : '';
+      Alert.alert('Error', `${error?.message || 'Failed to load blotters'}${detail}`);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    loadComplaints();
+  }, [loadComplaints]);
+
+  useEffect(() => {
+    if (route?.params?.initialFilter) {
+      setSelectedFilter(normalizeStatusFilter(route.params.initialFilter));
+    }
+  }, [route?.params?.initialFilter]);
 
   const onRefresh = async () => {
     setRefreshing(true);
     await loadComplaints();
     setRefreshing(false);
   };
+
+  const visibleComplaints = selectedFilter === 'All'
+    ? complaints
+    : complaints.filter((complaint) => getComplaintStatusGroup(complaint) === selectedFilter);
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -65,16 +164,6 @@ const StatusScreen = ({ navigation, route }) => {
       case 'No Show': return '#FF3B30';
       case 'Rejected': return '#FF3B30';
       default: return '#007AFF';
-    }
-  };
-
-  const getPriorityColor = (priority) => {
-    switch (priority) {
-      case 'Urgent': return '#FF3B30';
-      case 'High': return '#FF9500';
-      case 'Medium': return '#FFCC02';
-      case 'Low': return '#34C759';
-      default: return '#8E8E93';
     }
   };
 
@@ -103,20 +192,45 @@ const StatusScreen = ({ navigation, route }) => {
     }
   };
 
-  const handleComplaintPress = (complaint) => {
+  const handleComplaintPress = async (complaint) => {
     setSelectedComplaint(complaint);
+    await loadComplaints();
   };
 
   const renderDetailView = () => {
     if (!selectedComplaint) return null;
 
-    const documents = Array.isArray(selectedComplaint.blotterUpdate?.generatedDocuments) 
-      ? selectedComplaint.blotterUpdate.generatedDocuments 
+      const documents = Array.isArray(selectedComplaint.blotterUpdate?.generatedDocuments)
+      ? selectedComplaint.blotterUpdate.generatedDocuments
       : [];
+    const attachments = Array.isArray(selectedComplaint.blotterUpdate?.attachments)
+      ? selectedComplaint.blotterUpdate.attachments
+      : [];
+    const storedActivityHistory = Array.isArray(selectedComplaint.blotterUpdate?.activityHistory)
+      ? selectedComplaint.blotterUpdate.activityHistory
+      : [];
+    const activityHistory = storedActivityHistory.length > 0
+      ? [...storedActivityHistory].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      : selectedComplaint.createdAt
+        ? [{ action: 'Blotter submitted', createdAt: selectedComplaint.createdAt }]
+        : [];
+    const latestRescheduleActivityIndex = activityHistory.findIndex((activity) =>
+      /reschedul/i.test(activity.action || '')
+    );
+    const scheduledDate = formatScheduleDate(selectedComplaint.blotterUpdate?.mediationDate);
+    const pangkatMemberEntries = [
+      ['Pangkat Member 1', selectedComplaint.blotterUpdate?.pangkatMembers?.member1],
+      ['Pangkat Member 2', selectedComplaint.blotterUpdate?.pangkatMembers?.member2],
+      ['Pangkat Member 3', selectedComplaint.blotterUpdate?.pangkatMembers?.member3],
+    ].filter(([, name]) => typeof name === 'string' && name.trim());
 
     return (
       <View style={styles.detailContainer}>
-        <ScrollView style={styles.detailScroll} showsVerticalScrollIndicator={true}>
+        <ScrollView
+          style={styles.detailScroll}
+          showsVerticalScrollIndicator={true}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
           <View style={styles.detailHeader}>
             <TouchableOpacity 
               style={styles.detailCloseButton}
@@ -139,16 +253,6 @@ const StatusScreen = ({ navigation, route }) => {
               <View style={styles.detailRow}>
                 <Text style={styles.detailLabel}>Category:</Text>
                 <Text style={styles.detailValue}>{selectedComplaint.category}</Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Priority:</Text>
-                <Text style={[styles.detailValue, { color: getPriorityColor(selectedComplaint.priority) }]}>
-                  {selectedComplaint.priority}
-                </Text>
-              </View>
-              <View style={styles.detailRow}>
-                <Text style={styles.detailLabel}>Progress:</Text>
-                <Text style={styles.detailValue}>{selectedComplaint.progress}%</Text>
               </View>
             </View>
 
@@ -174,15 +278,55 @@ const StatusScreen = ({ navigation, route }) => {
                       </Text>
                     </View>
                   )}
-                  {selectedComplaint.blotterUpdate.subpoenaDelivery && (
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Subpoena:</Text>
-                      <Text style={styles.detailValue}>
-                        {selectedComplaint.blotterUpdate.subpoenaDelivery === 'email' ? 'Sent through email' : 'Physical service'}
-                      </Text>
-                    </View>
-                  )}
                 </View>
+
+                {pangkatMemberEntries.length > 0 && (
+                  <View style={styles.detailSection}>
+                    <Text style={styles.detailSectionTitle}>Pangkat Tagapagkasundo Members</Text>
+                    {pangkatMemberEntries.map(([label, name]) => (
+                      <View key={label} style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>{label}:</Text>
+                        <Text style={styles.detailValue}>{name}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {attachments.length > 0 && (
+                  <View style={styles.detailSection}>
+                    <Text style={styles.detailSectionTitle}>Attached Photos / Videos ({attachments.length})</Text>
+                    <View style={styles.attachmentsGrid}>
+                      {attachments.map((attachment, index) => {
+                        const attachmentUrl = resolveApiAssetUrl(attachment.url || attachment.secure_url || attachment.path);
+                        const isVideo = attachment.resourceType === 'video' || /\.(mp4|mov|webm|m4v)$/i.test(attachmentUrl);
+
+                        return (
+                          <TouchableOpacity
+                            key={attachment._id || attachmentUrl || `attachment-${index}`}
+                            style={styles.attachmentCard}
+                            onPress={() => attachmentUrl && openDocument(attachmentUrl)}
+                            activeOpacity={0.8}
+                          >
+                            {attachmentUrl && !isVideo ? (
+                              <Image
+                                source={{ uri: attachmentUrl }}
+                                style={styles.attachmentImage}
+                                resizeMode="cover"
+                              />
+                            ) : (
+                              <View style={styles.attachmentPlaceholder}>
+                                <Text style={styles.attachmentTypeText}>{isVideo ? 'Video' : 'Attachment'}</Text>
+                              </View>
+                            )}
+                            <Text style={styles.attachmentName} numberOfLines={2}>
+                              {attachment.filename || `Attachment ${index + 1}`}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
 
                 {documents.length > 0 && (
                   <View style={styles.detailSection}>
@@ -218,6 +362,48 @@ const StatusScreen = ({ navigation, route }) => {
                     ))}
                   </View>
                 )}
+
+                {activityHistory.length > 0 && (
+                  <View style={styles.detailSection}>
+                    <Text style={styles.detailSectionTitle}>Blotter Activity</Text>
+                    <ScrollView
+                      style={styles.activityHistoryScroll}
+                      contentContainerStyle={styles.activityHistoryContent}
+                      nestedScrollEnabled
+                      showsVerticalScrollIndicator
+                    >
+                      {activityHistory.map((activity, index) => {
+                        const details = activity.details || '';
+                        const needsScheduleDate = index === latestRescheduleActivityIndex
+                          && scheduledDate
+                          && !/\d{4}-\d{2}-\d{2}/.test(details);
+                        const activityDetails = needsScheduleDate
+                          ? [
+                            details,
+                            `Rescheduled to: ${scheduledDate}${selectedComplaint.blotterUpdate?.mediationTime
+                              ? ` · Time: ${selectedComplaint.blotterUpdate.mediationTime}`
+                              : ''}`
+                          ].filter(Boolean).join(' · ')
+                          : details;
+
+                        return (
+                          <View key={activity._id || `${activity.action}-${activity.createdAt}-${index}`} style={styles.activityItem}>
+                            <View style={styles.activityDot} />
+                            <View style={styles.activityContent}>
+                              <Text style={styles.activityAction}>{activity.action}</Text>
+                              {activityDetails ? (
+                                <Text style={styles.activityDetails}>{activityDetails}</Text>
+                              ) : null}
+                              {activity.createdAt && (
+                                <Text style={styles.activityDate}>{formatDate(activity.createdAt)}</Text>
+                              )}
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
               </>
             )}
 
@@ -242,29 +428,9 @@ const StatusScreen = ({ navigation, route }) => {
           {complaint.status}
         </Text>
       </View>
-      
-      <Text style={styles.complaintDescription} numberOfLines={2}>
-        {complaint.description}
-      </Text>
-      
-      <View style={styles.progressContainer}>
-        <Text style={styles.progressLabel}>Progress: {complaint.progress}%</Text>
-        <View style={styles.progressBar}>
-          <View 
-            style={[styles.progressFill, { 
-              width: `${complaint.progress}%`,
-              backgroundColor: getStatusColor(complaint.status)
-            }]} 
-          />
-        </View>
-      </View>
-      
       <View style={styles.complaintFooter}>
         <View style={styles.footerLeft}>
           <Text style={styles.categoryText}>{complaint.category}</Text>
-          <Text style={[styles.priorityText, { color: getPriorityColor(complaint.priority) }]}>
-            {complaint.priority}
-          </Text>
         </View>
         <Text style={styles.dateText}>{formatDate(complaint.createdAt)}</Text>
       </View>
@@ -280,9 +446,6 @@ const StatusScreen = ({ navigation, route }) => {
             </Text>
           )}
 
-          <Text style={styles.blotterMetaText}>
-            Subpoena: {complaint.blotterUpdate.subpoenaDelivery === 'email' ? 'Sent through email' : 'For physical service'}
-          </Text>
         </View>
       )}
     </TouchableOpacity>
@@ -313,23 +476,29 @@ const StatusScreen = ({ navigation, route }) => {
       </View>
 
       <View style={styles.filterContainer}>
-        {filters.map(filter => (
-          <TouchableOpacity
-            key={filter}
-            style={[
-              styles.filterButton,
-              selectedFilter === filter && styles.filterButtonSelected
-            ]}
-            onPress={() => setSelectedFilter(filter)}
-          >
-            <Text style={[
-              styles.filterText,
-              selectedFilter === filter && styles.filterTextSelected
-            ]}>
-              {filter}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterButtons}
+        >
+          {STATUS_FILTERS.map(filter => (
+            <TouchableOpacity
+              key={filter}
+              style={[
+                styles.filterButton,
+                selectedFilter === filter && styles.filterButtonSelected
+              ]}
+              onPress={() => setSelectedFilter(filter)}
+            >
+              <Text style={[
+                styles.filterText,
+                selectedFilter === filter && styles.filterTextSelected
+              ]}>
+                {filter}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
       </View>
 
       <View style={styles.complaintsContainer}>
@@ -337,7 +506,7 @@ const StatusScreen = ({ navigation, route }) => {
           <View style={styles.loadingContainer}>
             <Text style={styles.loadingText}>Loading blotters...</Text>
           </View>
-        ) : complaints.length === 0 ? (
+        ) : visibleComplaints.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No blotters found</Text>
             <Text style={styles.emptySubtext}>
@@ -348,15 +517,19 @@ const StatusScreen = ({ navigation, route }) => {
             </Text>
             {selectedFilter === 'All' && (
               <TouchableOpacity
-                style={styles.submitButton}
+                style={[styles.submitButton, !isVerified && styles.submitButtonDisabled]}
                 onPress={() => navigation.navigate('Blotter')}
+                disabled={!isVerified}
+                accessibilityState={{ disabled: !isVerified }}
               >
-                <Text style={styles.submitButtonText}>Submit Your First Blotter</Text>
+                <Text style={styles.submitButtonText}>
+                  {isVerified ? 'Submit Your First Blotter' : 'Available after account verification'}
+                </Text>
               </TouchableOpacity>
             )}
           </View>
         ) : (
-          complaints.map(renderComplaintCard)
+          visibleComplaints.map(renderComplaintCard)
         )}
       </View>
     </ScrollView>
@@ -419,9 +592,11 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   filterContainer: {
+    marginBottom: 16,
+  },
+  filterButtons: {
     flexDirection: 'row',
     paddingHorizontal: 20,
-    marginBottom: 16,
     gap: 8,
   },
   filterButton: {
@@ -477,6 +652,9 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingHorizontal: 24,
   },
+  submitButtonDisabled: {
+    backgroundColor: '#9ca3af',
+  },
   submitButtonText: {
     color: '#fff',
     fontSize: 16,
@@ -515,51 +693,28 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 12,
   },
-  complaintDescription: {
-    fontSize: 14,
-    opacity: 0.8,
-    marginBottom: 12,
-    color: '#666',
-  },
-  progressContainer: {
-    marginBottom: 12,
-  },
-  progressLabel: {
-    fontSize: 12,
-    marginBottom: 4,
-    color: '#666',
-  },
-  progressBar: {
-    height: 6,
-    backgroundColor: '#e1e1e1',
-    borderRadius: 3,
-  },
-  progressFill: {
-    height: 6,
-    borderRadius: 3,
-  },
   complaintFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 8,
   },
   footerLeft: {
-    flexDirection: 'row',
-    gap: 12,
+    flex: 1,
+    minWidth: 0,
   },
   categoryText: {
     fontSize: 12,
     opacity: 0.7,
     color: '#666',
-  },
-  priorityText: {
-    fontSize: 12,
-    fontWeight: '600',
+    flexShrink: 1,
   },
   dateText: {
     fontSize: 12,
     opacity: 0.7,
     color: '#666',
+    flexShrink: 0,
   },
   blotterUpdateContainer: {
     marginTop: 12,
@@ -708,6 +863,80 @@ const styles = StyleSheet.create({
   documentArrowText: {
     fontSize: 18,
     color: '#007AFF',
+  },
+  attachmentsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  attachmentCard: {
+    width: '48%',
+    borderWidth: 1,
+    borderColor: '#e1e1e1',
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: '#fff',
+  },
+  attachmentImage: {
+    width: '100%',
+    height: 120,
+  },
+  attachmentPlaceholder: {
+    height: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f3f4f6',
+  },
+  attachmentTypeText: {
+    color: '#4b5563',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  attachmentName: {
+    padding: 8,
+    fontSize: 12,
+    color: '#4b5563',
+  },
+  activityHistoryScroll: {
+    maxHeight: 360,
+    borderWidth: 1,
+    borderColor: '#e6eaf2',
+    borderRadius: 8,
+    backgroundColor: '#f8fafc',
+  },
+  activityHistoryContent: {
+    padding: 10,
+  },
+  activityItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 14,
+  },
+  activityDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#007AFF',
+    marginTop: 5,
+    marginRight: 12,
+  },
+  activityContent: {
+    flex: 1,
+  },
+  activityAction: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1f2937',
+  },
+  activityDetails: {
+    fontSize: 13,
+    color: '#4b5563',
+    marginTop: 4,
+  },
+  activityDate: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginTop: 2,
   },
   spacer: {
     height: 40,

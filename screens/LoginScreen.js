@@ -91,6 +91,34 @@ const LoginScreen = ({ navigation }) => {
       }
 
       const result = await login(payload);
+
+      const rejectedUser = result.data?.user?.verificationStatus === 'rejected'
+        ? result.data.user
+        : result.data?.verificationStatus === 'rejected'
+          ? result.data.user || result.data
+          : null;
+      if (rejectedUser) {
+        Alert.alert(
+          'Application denied',
+          rejectedUser.verificationNotes
+            ? `Admin reason: ${rejectedUser.verificationNotes}`
+            : 'Your application was denied. You can update your details and resubmit it for review.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            {
+              text: 'Resubmit Application',
+              onPress: () => navigation.navigate('Register', {
+                resubmission: true,
+                initialData: rejectedUser,
+                verificationNotes: rejectedUser.verificationNotes,
+                identifier: identifier.trim(),
+                currentPassword: password,
+              }),
+            },
+          ]
+        );
+        return;
+      }
       
       if (!result.success) {
         if (result.message === 'Authenticator setup required') {

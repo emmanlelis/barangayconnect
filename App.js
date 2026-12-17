@@ -58,10 +58,13 @@ function Root() {
     }
 
     return currentRoute.screen === 'Register'
-      ? <RegisterScreen navigation={navigation} />
+      ? <RegisterScreen navigation={navigation} route={{ params: currentRoute.params }} />
       : <LoginScreen navigation={navigation} />;
   }
 
+  if (currentRoute.screen === 'Register') {
+    return <RegisterScreen navigation={navigation} route={{ params: currentRoute.params }} />;
+  }
   if (currentRoute.screen === 'Blotter') return <BlotterScreen navigation={navigation} />;
   if (currentRoute.screen === 'Status') return <StatusScreen navigation={navigation} route={{ params: currentRoute.params }} />;
   if (currentRoute.screen === 'ReceivedBlotter') return <ReceivedBlotterScreen navigation={navigation} route={{ params: currentRoute.params }} />;

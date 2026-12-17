@@ -4,11 +4,12 @@
   },
   "build": {
     "production": {
-      "ios": {
-        "workflow": "managed"
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://barangayconnect-2.onrender.com/api"
       },
+      "ios": {},
       "android": {
-        "workflow": "managed"
+        "buildType": "apk"
       }
     }
   }

@@ -2,17 +2,31 @@
   "expo": {
     "name": "BarangayConnect",
     "slug": "barangayconnect",
-    "version": "1.0.0",
-    "icon": "./assets/Barangay Connect app icon.png",
+    "version": "1.0.1",
+    "icon": "./assets/barangayconnect-icon-square.png",
+    "ios": {
+      "bundleIdentifier": "com.emman.lelis.barangayconnect",
+      "infoPlist": {
+        "NSCameraUsageDescription": "BarangayConnect uses your camera to take photos when submitting complaints and updating your profile.",
+        "NSPhotoLibraryUsageDescription": "BarangayConnect accesses your photo library so you can attach photos to complaints and update your profile."
+      }
+    },
     "android": {
+      "versionCode": 2,
       "adaptiveIcon": {
-        "foregroundImage": "./assets/Barangay Connect app icon.png",
+        "foregroundImage": "./assets/barangayconnect-icon-square.png",
         "backgroundColor": "#ffffff"
       },
       "package": "com.emman.lelis.barangayconnect"
     },
     "plugins": [
       "expo-secure-store"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "a2939242-b960-4695-ac31-acf47eb27a07"
+      }
+    },
+    "owner": "elelis"
   }
 }

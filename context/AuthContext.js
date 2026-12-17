@@ -1,19 +1,19 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { authAPI } from '../services/api';
 
 const AuthContext = createContext(null);
+
+const extractProfileFromResponse = (payload) => {
+  return payload?.data?.user || payload?.data?.admin || null;
+};
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDarkMode, setIsDarkMode] = useState(false);
 
-  const extractProfileFromResponse = (payload) => {
-    return payload?.data?.user || payload?.data?.admin || null;
-  };
-
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     try {
       const profileResponse = await authAPI.getProfile();
       const profile = extractProfileFromResponse(profileResponse);
@@ -25,9 +25,11 @@ export const AuthProvider = ({ children }) => {
     } catch (error) {
       return { success: false, message: error?.message || 'Failed to refresh profile' };
     }
-  };
+  }, []);
 
   useEffect(() => {
+    let fallbackTimer = null;
+
     const bootstrap = async () => {
       try {
         const loggedIn = await authAPI.isLoggedIn();
@@ -48,11 +50,18 @@ export const AuthProvider = ({ children }) => {
           // ignore
         }
       } finally {
+        if (fallbackTimer) clearTimeout(fallbackTimer);
         setIsLoading(false);
       }
     };
+
+    fallbackTimer = setTimeout(() => setIsLoading(false), 3000);
     bootstrap();
-  }, []);
+
+    return () => {
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+    };
+  }, [refreshProfile]);
 
   useEffect(() => {
     const persist = async () => {
@@ -77,21 +86,17 @@ export const AuthProvider = ({ children }) => {
       }
       return result;
     } catch (error) {
-      return { success: false, message: error?.message || 'Login failed' };
+      return {
+        success: false,
+        ...(error && typeof error === 'object' ? error : {}),
+        message: error?.message || 'Login failed'
+      };
     }
   };
 
   const register = async (payload) => {
     try {
-      const result = await authAPI.register(payload);
-      if (result?.success) {
-        const refreshResult = await refreshProfile();
-        if (!refreshResult.success || !refreshResult.user) {
-          const info = await authAPI.getUserInfo();
-          setUser(info || null);
-        }
-      }
-      return result;
+      return await authAPI.register(payload);
     } catch (error) {
       return { success: false, message: error?.message || 'Registration failed' };
     }

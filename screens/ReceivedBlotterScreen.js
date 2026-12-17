@@ -1,17 +1,30 @@
-import React, { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  RefreshControl,
-  Alert,
-  Platform,
-  StatusBar,
-  Linking
+    Alert,
+    Linking,
+    Platform,
+    RefreshControl,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View
 } from 'react-native';
 import { blotterAPI } from '../services/api';
+
+const formatScheduleDate = (value) => {
+  if (!value) return '';
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  });
+};
 
 const ReceivedBlotterScreen = ({ navigation, route }) => {
   const [blotters, setBlotters] = useState([]);
@@ -20,9 +33,35 @@ const ReceivedBlotterScreen = ({ navigation, route }) => {
   const [selectedBlotter, setSelectedBlotter] = useState(null);
   const initialStatus = route?.params?.initialStatus || 'All';
 
+  const loadReceivedBlotters = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const response = await blotterAPI.getMyReceivedBlotters(
+        initialStatus && initialStatus !== 'All' ? { status: initialStatus } : {}
+      );
+
+      if (response.success) {
+        const nextBlotters = response.data.blotters || [];
+        setBlotters(nextBlotters);
+        setSelectedBlotter((currentBlotter) => (
+          currentBlotter
+            ? nextBlotters.find((blotter) => blotter._id === currentBlotter._id) || currentBlotter
+            : currentBlotter
+        ));
+      } else {
+        Alert.alert('Error', response.message || 'Failed to load received blotters');
+      }
+    } catch (error) {
+      console.error('Load received blotters error:', error);
+      Alert.alert('Error', error?.message || 'Failed to load received blotters');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [initialStatus]);
+
   useEffect(() => {
     loadReceivedBlotters();
-  }, [initialStatus]);
+  }, [loadReceivedBlotters]);
 
   const formatDate = (dateString) => {
     if (!dateString) return 'N/A';
@@ -72,30 +111,15 @@ const ReceivedBlotterScreen = ({ navigation, route }) => {
     }
   };
 
-  const loadReceivedBlotters = async () => {
-    setIsLoading(true);
-    try {
-      const response = await blotterAPI.getMyReceivedBlotters(
-        initialStatus && initialStatus !== 'All' ? { status: initialStatus } : {}
-      );
-
-      if (response.success) {
-        setBlotters(response.data.blotters || []);
-      } else {
-        Alert.alert('Error', response.message || 'Failed to load received blotters');
-      }
-    } catch (error) {
-      console.error('Load received blotters error:', error);
-      Alert.alert('Error', error?.message || 'Failed to load received blotters');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const onRefresh = async () => {
     setRefreshing(true);
     await loadReceivedBlotters();
     setRefreshing(false);
+  };
+
+  const handleBlotterPress = async (blotter) => {
+    setSelectedBlotter(blotter);
+    await loadReceivedBlotters();
   };
 
   const openDocument = async (url) => {
@@ -116,7 +140,7 @@ const ReceivedBlotterScreen = ({ navigation, route }) => {
     <TouchableOpacity
       key={blotter._id}
       style={styles.card}
-      onPress={() => setSelectedBlotter(blotter)}
+      onPress={() => handleBlotterPress(blotter)}
       activeOpacity={0.85}
     >
       <View style={styles.cardHeader}>
@@ -160,13 +184,29 @@ const ReceivedBlotterScreen = ({ navigation, route }) => {
   const renderDetailView = () => {
     if (!selectedBlotter) return null;
 
-    const documents = Array.isArray(selectedBlotter.generatedDocuments) 
-      ? selectedBlotter.generatedDocuments 
+const documents = Array.isArray(selectedBlotter.generatedDocuments)
+      ? selectedBlotter.generatedDocuments
       : [];
+    const storedActivityHistory = Array.isArray(selectedBlotter.activityHistory)
+      ? selectedBlotter.activityHistory
+      : [];
+    const activityHistory = storedActivityHistory.length > 0
+      ? [...storedActivityHistory].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      : selectedBlotter.createdAt
+        ? [{ action: 'Blotter submitted', createdAt: selectedBlotter.createdAt }]
+        : [];
+    const latestRescheduleActivityIndex = activityHistory.findIndex((activity) =>
+      /reschedul/i.test(activity.action || '')
+    );
+    const scheduledDate = formatScheduleDate(selectedBlotter.dateOfMeeting);
 
     return (
       <View style={styles.detailContainer}>
-        <ScrollView style={styles.detailScroll} showsVerticalScrollIndicator={true}>
+        <ScrollView
+          style={styles.detailScroll}
+          showsVerticalScrollIndicator={true}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
           <View style={styles.detailHeader}>
             <TouchableOpacity 
               style={styles.detailCloseButton}
@@ -214,6 +254,48 @@ const ReceivedBlotterScreen = ({ navigation, route }) => {
                     <Text style={styles.detailValue}>{selectedBlotter.mediationTime}</Text>
                   </View>
                 )}
+              </View>
+            )}
+
+            {activityHistory.length > 0 && (
+              <View style={styles.detailSection}>
+                <Text style={styles.detailSectionTitle}>Blotter Activity</Text>
+                <ScrollView
+                  style={styles.activityHistoryScroll}
+                  contentContainerStyle={styles.activityHistoryContent}
+                  nestedScrollEnabled
+                  showsVerticalScrollIndicator
+                >
+                  {activityHistory.map((activity, index) => {
+                    const details = activity.details || '';
+                    const needsScheduleDate = index === latestRescheduleActivityIndex
+                      && scheduledDate
+                      && !/\d{4}-\d{2}-\d{2}/.test(details);
+                    const activityDetails = needsScheduleDate
+                      ? [
+                        details,
+                        `Rescheduled to: ${scheduledDate}${selectedBlotter.mediationTime
+                          ? ` · Time: ${selectedBlotter.mediationTime}`
+                          : ''}`
+                      ].filter(Boolean).join(' · ')
+                      : details;
+
+                    return (
+                      <View key={activity._id || `${activity.action}-${activity.createdAt}-${index}`} style={styles.activityItem}>
+                        <View style={styles.activityDot} />
+                        <View style={styles.activityContent}>
+                          <Text style={styles.activityAction}>{activity.action}</Text>
+                          {activityDetails ? (
+                            <Text style={styles.activityDetails}>{activityDetails}</Text>
+                          ) : null}
+                          {activity.createdAt && (
+                            <Text style={styles.activityDate}>{formatDate(activity.createdAt)}</Text>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
               </View>
             )}
 
@@ -604,6 +686,47 @@ const styles = StyleSheet.create({
   documentArrowText: {
     fontSize: 18,
     color: '#007AFF',
+  },
+  activityHistoryScroll: {
+    maxHeight: 360,
+    borderWidth: 1,
+    borderColor: '#e6eaf2',
+    borderRadius: 8,
+    backgroundColor: '#f8fafc',
+  },
+  activityHistoryContent: {
+    padding: 10,
+  },
+  activityItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 14,
+  },
+  activityDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#007AFF',
+    marginTop: 5,
+    marginRight: 12,
+  },
+  activityContent: {
+    flex: 1,
+  },
+  activityAction: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1f2937',
+  },
+  activityDetails: {
+    fontSize: 13,
+    color: '#4b5563',
+    marginTop: 4,
+  },
+  activityDate: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginTop: 2,
   },
   spacer: {
     height: 40,

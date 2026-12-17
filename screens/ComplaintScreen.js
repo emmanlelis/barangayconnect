@@ -1,46 +1,201 @@
-import React, { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
-  StyleSheet,
-  Alert,
-  Modal,
-  KeyboardAvoidingView,
-  Platform,
-  StatusBar,
+    Alert,
+    Image,
+    KeyboardAvoidingView,
+    Modal,
+    PanResponder,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from 'react-native';
-import { launchImageLibrary } from 'react-native-image-picker';
+import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
+import Svg, { Path } from 'react-native-svg';
+import { useAuth } from '../context/AuthContext';
 import { complaintAPI, uploadAPI } from '../services/api';
 
+const CERTIFICATION_TEXT = 'I hereby certify and acknowledge that all information stated is true, complete, and correct to the best of my personal knowledge and belief. I understand that any false, malicious, or fabricated statement made herein may subject me to appropriate legal action under applicable Philippine laws, and I authorize Barangay VII, Mercedes to record and process these details strictly for official Katarungang Pambarangay / peace and order documentation in accordance with the Data Privacy Act of 2012 (RA 10173).';
+const MAX_EVIDENCE_FILES = 5;
+const MAX_EVIDENCE_FILE_SIZE = 50 * 1024 * 1024;
+const STEP_TITLES = ['Blotter details', 'Evidence', 'Review', 'Confirmation'];
+
+const SignaturePad = ({ onChange }) => {
+  const [paths, setPaths] = useState([]);
+  const [activePath, setActivePath] = useState('');
+  const [padWidth, setPadWidth] = useState(1);
+  const pathsRef = useRef([]);
+  const activePathRef = useRef('');
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const toSvgData = (nextPaths) => {
+    const body = nextPaths.map((path) => `<path d="${path}" fill="none" stroke="#172b4d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+    return body ? `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 160">${body}</svg>`)}` : '';
+  };
+
+  const getPoint = (event) => ({
+    x: Math.max(0, Math.min(360, (event.nativeEvent.locationX / padWidth) * 360)),
+    y: Math.max(0, Math.min(160, event.nativeEvent.locationY)),
+  });
+
+  const panResponder = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (event) => {
+      const { x, y } = getPoint(event);
+      activePathRef.current = `M ${x} ${y}`;
+      setActivePath(activePathRef.current);
+    },
+    onPanResponderMove: (event) => {
+      const { x, y } = getPoint(event);
+      activePathRef.current = `${activePathRef.current} L ${x} ${y}`;
+      setActivePath(activePathRef.current);
+    },
+    onPanResponderRelease: () => {
+      if (!activePathRef.current) return;
+      const nextPaths = [...pathsRef.current, activePathRef.current];
+      pathsRef.current = nextPaths;
+      setPaths(nextPaths);
+      activePathRef.current = '';
+      setActivePath('');
+      onChangeRef.current(toSvgData(nextPaths));
+    },
+    onPanResponderTerminate: () => {
+      activePathRef.current = '';
+      setActivePath('');
+    },
+  })).current;
+
+  const clear = () => {
+    pathsRef.current = [];
+    activePathRef.current = '';
+    setPaths([]);
+    setActivePath('');
+    onChangeRef.current('');
+  };
+
+  return (
+    <View>
+      <View
+        style={styles.signaturePad}
+        onLayout={(event) => setPadWidth(event.nativeEvent.layout.width || 1)}
+        {...panResponder.panHandlers}
+      >
+        <Svg width="100%" height="160" viewBox="0 0 360 160">
+          {[...paths, activePath].filter(Boolean).map((path, index) => (
+            <Path key={index} d={path} fill="none" stroke="#172b4d" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+          ))}
+        </Svg>
+        {!paths.length && !activePath ? <Text pointerEvents="none" style={styles.signaturePlaceholder}>Sign here</Text> : null}
+      </View>
+      <TouchableOpacity style={styles.signatureClearButton} onPress={clear}>
+        <Text style={styles.signatureClearText}>Clear Signature</Text>
+      </TouchableOpacity>
+    </View>
+  );
+};
+
 const BlotterScreen = ({ navigation }) => {
+  const { user } = useAuth();
+  const isVerified = user?.verificationStatus === 'verified' || user?.isVerified === true;
+  const [currentStep, setCurrentStep] = useState(0);
+  const scrollViewRef = useRef(null);
   const [formData, setFormData] = useState({
     title: '',
     description: '',
     category: '',
-    priority: 'Medium',
+    subCategory: '',
+    isForKpMediation: null,
+    earliestMediationDate: '',
     location: '',
     incidentDate: '',
     respondentName: '',
     respondentRelationship: '',
     respondentAddress: '',
-    isAnonymous: false,
-    anonymousContact: '',
+    respondentContactNumber: '',
+    respondentEmail: '',
+    isDefendantIdentityUnknown: false,
+    respondentIdentificationDescription: '',
+    isFilingComplaintAgainstSomeone: null,
+    certificationAcknowledged: false,
   });
-  const [selectedImages, setSelectedImages] = useState([]);
+  const [selectedEvidence, setSelectedEvidence] = useState([]);
+  const [evidenceIdUrl, setEvidenceIdUrl] = useState('');
+  const [uploadingId, setUploadingId] = useState(false);
+  const [eSignature, setESignature] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [submittedBlotterId, setSubmittedBlotterId] = useState('');
-  const [filingAgainstSomeone, setFilingAgainstSomeone] = useState(false);
   const [selectionSheet, setSelectionSheet] = useState({
     visible: false,
     type: null,
   });
+  const [datePickerVisible, setDatePickerVisible] = useState(false);
+  const [datePickerTarget, setDatePickerTarget] = useState('incidentDate');
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
-  const categories = ['Infrastructure', 'Service Quality', 'Safety', 'Environmental', 'Health', 'Education', 'Others'];
-  const priorities = ['Low', 'Medium', 'High', 'Urgent'];
+  const categories = {
+    'Civil & Financial Disputes (Subject to KP Mediation)': [
+      'Collection of Sum of Money / Unpaid Debt',
+      'Breach of Contract / Agreement',
+      'Land / Boundary Dispute',
+      'Ejectment / Landlord-Tenant Dispute',
+      'Damage to Property (Unintentional / Civil)'
+    ],
+    'Minor Criminal Offenses (Subject to KP Mediation — Penalties ≤ 1 Year or Fine ≤ ₱5,000)': [
+      'Slight Physical Injuries',
+      'Oral Defamation (Slander) / Intriguing Against Honor',
+      'Slander by Deed',
+      'Grave / Light Threats',
+      'Unjust Vexation / Light Coercion',
+      'Trespassing (Simple / Qualified without violence)',
+      'Malicious Mischief',
+      'Theft / Estafa (Minor Value)'
+    ],
+    'Community, Public Order & Administrative Reports (Usually "For Record Only" or Ordinance Enforcement)': [
+      'Noise Disturbance / Public Nuisance',
+      'Alarm and Scandal',
+      'Stray Animals / Pet-Related Complaints',
+      'Road / Sidewalk Obstruction',
+      'Curfew Violation',
+      'Vehicular / Traffic Accident',
+      'Lost and Found / Missing Items or IDs',
+      'Natural Calamity / Fire / Hazard Incident'
+    ],
+    'Special Cases & Major Offenses (Strictly NOT for KP Mediation — Immediate Referral Required)': [
+      'VAWC (Violence Against Women and Their Children - RA 9262)',
+      'Child Abuse / CICL (Children in Conflict with the Law - RA 7610 / RA 9344)',
+      'Serious / Less Serious Physical Injuries',
+      'Robbery / Carnapping / Major Theft',
+      'Illegal Drugs / Gambling',
+      'Missing Person'
+    ]
+  };
+
+  const calendarDays = (() => {
+    const year = visibleMonth.getFullYear();
+    const month = visibleMonth.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    return [
+      ...Array(firstWeekday).fill(null),
+      ...Array.from({ length: daysInMonth }, (_, index) => new Date(year, month, index + 1))
+    ];
+  })();
+
+  const formatDateValue = (date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  };
 
   const handleInputChange = (field, value) => {
     setFormData(prev => ({
@@ -49,18 +204,43 @@ const BlotterScreen = ({ navigation }) => {
     }));
   };
 
-  const selectCategory = (category) => {
-    setFormData(prev => ({
-      ...prev,
-      category: prev.category === category ? '' : category
+  const selectFilingAgainstSomeone = (value) => {
+    setFormData((previous) => ({
+      ...previous,
+      isFilingComplaintAgainstSomeone: value,
+      ...(value ? {} : {
+        respondentName: '',
+        respondentRelationship: '',
+        respondentAddress: '',
+        respondentContactNumber: '',
+        respondentEmail: '',
+        isDefendantIdentityUnknown: false,
+        respondentIdentificationDescription: '',
+      })
     }));
   };
 
-  const selectPriority = (priority) => {
+  const selectUnknownDefendant = (value) => {
+    setFormData((previous) => ({
+      ...previous,
+      isDefendantIdentityUnknown: value,
+      isForKpMediation: value ? false : previous.isForKpMediation,
+      earliestMediationDate: value ? '' : previous.earliestMediationDate,
+      respondentEmail: value ? '' : previous.respondentEmail,
+      respondentIdentificationDescription: value ? previous.respondentIdentificationDescription : '',
+    }));
+  };
+
+  const selectCategory = (category) => {
     setFormData(prev => ({
       ...prev,
-      priority
+      category: prev.category === category ? '' : category,
+      subCategory: ''
     }));
+  };
+
+  const selectSubCategory = (subCategory) => {
+    setFormData(prev => ({ ...prev, subCategory }));
   };
 
   const openSelectionSheet = (type) => {
@@ -80,140 +260,261 @@ const BlotterScreen = ({ navigation }) => {
   const handleSelection = (value) => {
     if (selectionSheet.type === 'category') {
       selectCategory(value);
-    }
-
-    if (selectionSheet.type === 'priority') {
-      selectPriority(value);
+    } else if (selectionSheet.type === 'subCategory') {
+      selectSubCategory(value);
     }
 
     closeSelectionSheet();
   };
 
-    const clearFormFields = () => {
-      setFormData({
-        title: '',
-        description: '',
-        category: '',
-        priority: 'Medium',
-        location: '',
-        incidentDate: '',
-        respondentName: '',
-        respondentRelationship: '',
-        respondentAddress: '',
-        isAnonymous: false,
-        anonymousContact: '',
-      });
-      setSelectedImages([]);
-      setFilingAgainstSomeone(false);
-      setSubmittedBlotterId('');
+  const clearFormFields = () => {
+    setFormData({
+      title: '',
+      description: '',
+      category: '',
+      subCategory: '',
+      isForKpMediation: null,
+      earliestMediationDate: '',
+      location: '',
+      incidentDate: '',
+      respondentName: '',
+      respondentRelationship: '',
+      respondentAddress: '',
+      respondentContactNumber: '',
+      respondentEmail: '',
+      isDefendantIdentityUnknown: false,
+      respondentIdentificationDescription: '',
+      isFilingComplaintAgainstSomeone: null,
+      certificationAcknowledged: false,
+    });
+    setSelectedEvidence([]);
+    setEvidenceIdUrl('');
+    setESignature('');
+    setSubmittedBlotterId('');
+    setCurrentStep(0);
+  };
+
+  const selectEvidenceId = () => {
+    launchImageLibrary({ mediaType: 'photo', quality: 0.9, selectionLimit: 1 }, async (response) => {
+      if (response.didCancel) return;
+      if (response.errorCode || response.errorMessage) {
+        Alert.alert('ID upload error', response.errorMessage || 'Unable to select your ID.');
+        return;
+      }
+
+      const asset = response.assets?.[0];
+      if (!asset?.uri) return;
+
+      setUploadingId(true);
+      try {
+        const uploadForm = new FormData();
+        uploadForm.append('image', {
+          uri: asset.uri,
+          type: asset.type || 'image/jpeg',
+          name: asset.fileName || `blotter_id_${Date.now()}.jpg`,
+        });
+        const result = await uploadAPI.uploadPublicId(uploadForm);
+        const uploadedUrl = result?.data?.idDocumentUrl || result?.data?.image?.url;
+        if (!uploadedUrl) throw new Error('No ID document URL was returned');
+        setEvidenceIdUrl(uploadedUrl);
+      } catch (error) {
+        Alert.alert('ID upload failed', error?.message || 'Unable to upload your ID. Please try again.');
+      } finally {
+        setUploadingId(false);
+      }
+    });
+  };
+
+  const selectEvidence = () => {
+    const remainingSlots = MAX_EVIDENCE_FILES - selectedEvidence.length;
+    if (remainingSlots <= 0) {
+      Alert.alert('Evidence limit reached', `You can attach up to ${MAX_EVIDENCE_FILES} photos or videos.`);
+      return;
+    }
+
+    const handlePickerResponse = (response) => {
+      if (response.didCancel) return;
+      if (response.errorCode || response.errorMessage) {
+        Alert.alert('Evidence error', response.errorMessage || 'Unable to select evidence.');
+        return;
+      }
+
+      const selectedAssets = (response.assets || []).filter((asset) => asset.uri);
+      const oversizedAssets = selectedAssets.filter((asset) => (asset.fileSize || 0) > MAX_EVIDENCE_FILE_SIZE);
+      const newEvidence = selectedAssets
+        .filter((asset) => (asset.fileSize || 0) <= MAX_EVIDENCE_FILE_SIZE)
+        .map((asset) => {
+          const type = asset.type || (asset.fileName?.match(/\.(mp4|mov|avi|mkv|webm|m4v)$/i) ? 'video/mp4' : 'image/jpeg');
+          return {
+            uri: asset.uri,
+            name: asset.fileName || `evidence_${Date.now()}`,
+            type,
+            mediaType: type.startsWith('video/') ? 'video' : 'image',
+          };
+        });
+
+      if (oversizedAssets.length) {
+        Alert.alert('File too large', 'Each photo or video must be 50 MB or smaller.');
+      }
+
+      if (newEvidence.length) {
+        setSelectedEvidence((current) => [...current, ...newEvidence].slice(0, MAX_EVIDENCE_FILES));
+      }
     };
 
-  const selectImage = () => {
-    const options = ['Take Photo', 'Choose from Library', 'Cancel'];
-    
-    ActionSheetIOS.showActionSheetWithOptions(
+    Alert.alert('Add Evidence', 'Choose how to add photos or videos.', [
       {
-        options,
-        cancelButtonIndex: 2,
+        text: 'Take Photo',
+        onPress: () => launchCamera({ mediaType: 'photo', quality: 0.8, saveToPhotos: true }, handlePickerResponse),
       },
-      (buttonIndex) => {
-        if (buttonIndex === 1) {
-          // Choose from library
-          launchImageLibrary(
-            {
-              mediaType: 'photo',
-              quality: 0.8,
-              selectionLimit: 5 - selectedImages.length,
-            },
-            (response) => {
-              if (response.assets) {
-                const newImages = response.assets.map(asset => ({
-                  uri: asset.uri,
-                  name: asset.fileName,
-                  type: asset.type,
-                }));
-                setSelectedImages(prev => [...prev, ...newImages].slice(0, 5));
-              }
-            }
-          );
-        }
-      }
-    );
+      {
+        text: 'Choose Photos or Videos',
+        onPress: () => launchImageLibrary({ mediaType: 'mixed', quality: 0.8, selectionLimit: remainingSlots }, handlePickerResponse),
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
-  const removeImage = (index) => {
-    setSelectedImages(prev => prev.filter((_, i) => i !== index));
+  const removeEvidence = (index) => {
+    setSelectedEvidence((previous) => previous.filter((_, itemIndex) => itemIndex !== index));
   };
 
-  const validateForm = () => {
+  const validateDetailsStep = () => {
     if (!formData.title.trim()) {
       Alert.alert('Error', 'Please enter a blotter title');
-      return false;
-    }
-    if (!formData.description.trim()) {
-      Alert.alert('Error', 'Please enter a blotter description');
       return false;
     }
     if (!formData.category) {
       Alert.alert('Error', 'Please select a category');
       return false;
     }
+    if (!formData.subCategory) {
+      Alert.alert('Error', 'Please select a subcategory');
+      return false;
+    }
     if (!formData.location.trim()) {
       Alert.alert('Error', 'Please enter the location');
+      return false;
+    }
+    if (formData.isFilingComplaintAgainstSomeone === null) {
+      Alert.alert('Error', 'Please choose whether you are filing a complaint against someone.');
+      return false;
+    }
+    if (formData.isFilingComplaintAgainstSomeone) {
+      if (formData.isDefendantIdentityUnknown) {
+        if (!formData.respondentIdentificationDescription.trim()) {
+          Alert.alert('Error', 'Please enter identifying details for the unknown respondent.');
+          return false;
+        }
+      } else if (!formData.respondentName.trim()) {
+        Alert.alert('Error', 'Please enter the name of the respondent/defendant');
+        return false;
+      }
+      if (!formData.isDefendantIdentityUnknown && formData.respondentEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.respondentEmail.trim())) {
+        Alert.alert('Error', 'Please enter a valid respondent email address.');
+        return false;
+      }
+    }
+    if (!formData.description.trim()) {
+      Alert.alert('Error', 'Please enter the chronological narrative');
+      return false;
+    }
+    if (formData.isForKpMediation === null) {
+      Alert.alert('Error', 'Please choose whether this blotter is for record purposes only or KP mediation / conciliation.');
+      return false;
+    }
+    if (formData.isForKpMediation && !formData.earliestMediationDate) {
+      Alert.alert('Error', 'Please select your earliest available date for mediation / conciliation.');
+      return false;
+    }
+    if (formData.isDefendantIdentityUnknown && formData.isForKpMediation) {
+      Alert.alert('For Record Purposes / Police Referral', 'An unknown respondent can only be reported for record purposes or police referral, not KP mediation / conciliation.');
       return false;
     }
     return true;
   };
 
-  const handleSubmit = async () => {
-    if (!validateForm()) return;
-
-    if (filingAgainstSomeone) {
-      if (!formData.respondentName.trim()) {
-        Alert.alert('Error', 'Please enter the name of the respondent/defendant');
-        return;
-      }
-
-      if (!formData.respondentRelationship.trim()) {
-        Alert.alert('Error', 'Please enter your relationship to the respondent/defendant');
-        return;
-      }
+  const validateReviewStep = () => {
+    if (uploadingId) {
+      Alert.alert('Please wait', 'Your ID is still uploading.');
+      return false;
     }
+    if (!evidenceIdUrl) {
+      Alert.alert('ID required', 'Please upload your ID to support this blotter submission.');
+      return false;
+    }
+    if (!eSignature) {
+      Alert.alert('eSignature required', 'Please sign the blotter submission before continuing.');
+      return false;
+    }
+    if (!formData.certificationAcknowledged) {
+      Alert.alert('Certification required', 'Please acknowledge the disclaimer before submitting.');
+      return false;
+    }
+    return true;
+  };
+
+  const goToStep = (step) => {
+    setCurrentStep(step);
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const handleSubmit = async () => {
+    if (!isVerified) {
+      Alert.alert('Verification pending', 'Your account must be verified by a barangay admin before submitting a blotter.');
+      return;
+    }
+    if (!validateReviewStep()) return;
 
     setIsLoading(true);
     try {
-      let uploadedImages = [];
+      let uploadedEvidence = [];
       
-      // Upload images if any
-      if (selectedImages.length > 0) {
-        const formData = new FormData();
-        selectedImages.forEach((image, index) => {
-          formData.append('images', {
-            uri: image.uri,
-            type: image.type || 'image/jpeg',
-            name: image.name || `image_${index}.jpg`,
+      if (selectedEvidence.length > 0) {
+        const uploadForm = new FormData();
+        selectedEvidence.forEach((evidence, index) => {
+          uploadForm.append('attachments', {
+            uri: evidence.uri,
+            type: evidence.type,
+            name: evidence.name || `evidence_${index}`,
           });
         });
 
-        const uploadResponse = await uploadAPI.uploadComplaintImages(formData);
-        if (uploadResponse.success) {
-          uploadedImages = uploadResponse.data.images;
+        const uploadResponse = await uploadAPI.uploadComplaintEvidence(uploadForm);
+        if (!uploadResponse.success || !Array.isArray(uploadResponse.data?.attachments)) {
+          throw new Error(uploadResponse.message || 'Evidence upload failed');
         }
+        uploadedEvidence = uploadResponse.data.attachments;
       }
 
-      // Submit blotter
+      const filingAgainstSomeone = formData.isFilingComplaintAgainstSomeone === true;
+      const unknownDefendant = filingAgainstSomeone && formData.isDefendantIdentityUnknown;
       const complaintData = {
         ...formData,
+        priority: 'Medium',
+        isAnonymous: false,
+        evidenceIdUrl,
+        eSignature,
+        certificationAcknowledged: true,
         isFilingComplaintAgainstSomeone: filingAgainstSomeone,
-        images: uploadedImages,
+        respondentName: filingAgainstSomeone
+          ? unknownDefendant ? '' : formData.respondentName.trim()
+          : '',
+        respondentRelationship: filingAgainstSomeone ? formData.respondentRelationship.trim() : '',
+        respondentAddress: filingAgainstSomeone ? formData.respondentAddress.trim() : '',
+        respondentContactNumber: filingAgainstSomeone ? formData.respondentContactNumber.trim() : '',
+        respondentEmail: filingAgainstSomeone && !unknownDefendant ? formData.respondentEmail.trim().toLowerCase() : '',
+        isDefendantIdentityUnknown: unknownDefendant,
+        respondentIdentificationDescription: unknownDefendant ? formData.respondentIdentificationDescription.trim() : '',
+        attachments: uploadedEvidence,
+        images: uploadedEvidence.filter((attachment) => attachment.resourceType !== 'video'),
       };
 
       const response = await complaintAPI.submit(complaintData);
       
       if (response.success) {
-        const blotterId = response.data?.blotter?.caseNumber || response.data?.blotter?.id || response.data?.complaint?.id || '';
-        setSubmittedBlotterId(blotterId);
-        setSuccessModalVisible(true);
+        setSubmittedBlotterId(response.data?.blotter?.caseNumber || '');
+        goToStep(3);
       } else {
         Alert.alert('Error', response.message || 'Failed to submit blotter');
       }
@@ -231,10 +532,11 @@ const BlotterScreen = ({ navigation }) => {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <ScrollView contentContainerStyle={styles.scrollContainer}>
+      <ScrollView ref={scrollViewRef} contentContainerStyle={styles.scrollContainer}>
         <View style={styles.header}>
           <Text style={styles.title}>Submit Blotter</Text>
           <Text style={styles.subtitle}>Help us improve your community</Text>
+          {!isVerified && <Text style={styles.verificationNotice}>Your account is pending admin verification. Blotter submission is unavailable until verified.</Text>}
           <View style={styles.headerActions}>
             <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton} activeOpacity={0.8}>
               <Text style={styles.backText}>Back</Text>
@@ -246,252 +548,422 @@ const BlotterScreen = ({ navigation }) => {
         </View>
 
         <View style={styles.formContainer}>
-          <Text style={styles.label}>Blotter Title *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Brief description of the issue"
-            value={formData.title}
-            onChangeText={(value) => handleInputChange('title', value)}
-          />
-          
-          <Text style={styles.label}>Category *</Text>
-          <TouchableOpacity
-            style={styles.selectorCard}
-            onPress={() => openSelectionSheet('category')}
-            activeOpacity={0.85}
-          >
-            <View style={styles.selectorCardTextWrap}>
-              <Text style={styles.selectorCardLabel}>Category</Text>
-              <Text style={[
-                styles.selectorCardValue,
-                !formData.category && styles.selectorCardPlaceholder,
-              ]}>
-                {formData.category || 'Choose a category'}
-              </Text>
+          <View style={styles.stepHeader}>
+            <Text style={styles.stepCount}>Step {currentStep + 1} of 4</Text>
+            <View style={styles.stepProgressRow}>
+              {STEP_TITLES.map((stepTitle, index) => (
+                <View key={stepTitle} style={styles.stepProgressItem}>
+                  <View style={[
+                    styles.stepProgressDot,
+                    index <= currentStep && styles.stepProgressDotActive,
+                  ]}>
+                    <Text style={[
+                      styles.stepProgressNumber,
+                      index <= currentStep && styles.stepProgressNumberActive,
+                    ]}>{index + 1}</Text>
+                  </View>
+                  <Text style={[
+                    styles.stepProgressLabel,
+                    index === currentStep && styles.stepProgressLabelActive,
+                  ]}>{stepTitle}</Text>
+                </View>
+              ))}
             </View>
-            <View style={styles.selectorCardIconWrap}>
-              <Text style={styles.selectorCardIcon}>⌄</Text>
-            </View>
-          </TouchableOpacity>
-          
-          <Text style={styles.label}>Priority</Text>
-          <TouchableOpacity
-            style={styles.selectorCard}
-            onPress={() => openSelectionSheet('priority')}
-            activeOpacity={0.85}
-          >
-            <View style={styles.selectorCardTextWrap}>
-              <Text style={styles.selectorCardLabel}>Priority</Text>
-              <Text style={styles.selectorCardValue}>{formData.priority}</Text>
-            </View>
-            <View style={styles.selectorCardIconWrap}>
-              <Text style={styles.selectorCardIcon}>⌄</Text>
-            </View>
-          </TouchableOpacity>
-          
-          <Text style={styles.label}>Location *</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Where is this issue located?"
-            value={formData.location}
-            onChangeText={(value) => handleInputChange('location', value)}
-          />
-          
-          <Text style={styles.label}>Incident Date</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="YYYY-MM-DD (Optional)"
-            value={formData.incidentDate}
-            onChangeText={(value) => handleInputChange('incidentDate', value)}
-          />
-
-          <Text style={styles.label}>Are you filing a complaint against someone?</Text>
-          <View style={styles.submitOptions}>
-            <TouchableOpacity
-              style={[
-                styles.optionButton,
-                !filingAgainstSomeone && styles.optionButtonSelected
-              ]}
-              onPress={() => setFilingAgainstSomeone(false)}
-              activeOpacity={0.85}
-            >
-              <Text style={[
-                styles.optionText,
-                !filingAgainstSomeone && styles.optionTextSelected
-              ]}>No</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.optionButton,
-                filingAgainstSomeone && styles.optionButtonSelected
-              ]}
-              onPress={() => setFilingAgainstSomeone(true)}
-              activeOpacity={0.85}
-            >
-              <Text style={[
-                styles.optionText,
-                filingAgainstSomeone && styles.optionTextSelected
-              ]}>Yes</Text>
-            </TouchableOpacity>
+            <Text style={styles.stepTitle}>{STEP_TITLES[currentStep]}</Text>
           </View>
 
-          {filingAgainstSomeone && (
-            <View style={styles.respondentSection}>
-              <Text style={styles.label}>Name of Respondent/Defendant (Person being complained against)</Text>
+          {currentStep === 0 && (
+            <>
+              <Text style={styles.label}>Blotter Title *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Enter full name"
-                value={formData.respondentName}
-                onChangeText={(value) => handleInputChange('respondentName', value)}
+                placeholder="Brief description of the issue"
+                value={formData.title}
+                onChangeText={(value) => handleInputChange('title', value)}
+                maxLength={100}
               />
 
-              <Text style={styles.label}>Relationship to Respondent/Defendant</Text>
+              <Text style={styles.label}>Category and Sub Category *</Text>
+              <TouchableOpacity
+                style={styles.selectorCard}
+                onPress={() => openSelectionSheet('category')}
+                activeOpacity={0.85}
+              >
+                <View style={styles.selectorCardTextWrap}>
+                  <Text style={styles.selectorCardLabel}>Category</Text>
+                  <Text style={[styles.selectorCardValue, !formData.category && styles.selectorCardPlaceholder]}>
+                    {formData.category || 'Choose a category'}
+                  </Text>
+                </View>
+                <View style={styles.selectorCardIconWrap}><Text style={styles.selectorCardIcon}>⌄</Text></View>
+              </TouchableOpacity>
+
+              {formData.category ? (
+                <TouchableOpacity
+                  style={styles.selectorCard}
+                  onPress={() => openSelectionSheet('subCategory')}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.selectorCardTextWrap}>
+                    <Text style={styles.selectorCardLabel}>Sub Category</Text>
+                    <Text style={[styles.selectorCardValue, !formData.subCategory && styles.selectorCardPlaceholder]}>
+                      {formData.subCategory || 'Choose a subcategory'}
+                    </Text>
+                  </View>
+                  <View style={styles.selectorCardIconWrap}><Text style={styles.selectorCardIcon}>⌄</Text></View>
+                </TouchableOpacity>
+              ) : null}
+
+              <Text style={styles.label}>Location *</Text>
               <TextInput
                 style={styles.input}
-                placeholder="e.g. Neighbor, Relative, Co-worker"
-                value={formData.respondentRelationship}
-                onChangeText={(value) => handleInputChange('respondentRelationship', value)}
+                placeholder="Where is this issue located?"
+                value={formData.location}
+                onChangeText={(value) => handleInputChange('location', value)}
               />
 
-              <Text style={styles.label}>Address of Respondent/Defendant (if known)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Optional"
-                value={formData.respondentAddress}
-                onChangeText={(value) => handleInputChange('respondentAddress', value)}
-              />
-            </View>
-          )}
-          
-          <Text style={styles.label}>Description *</Text>
-          <TextInput
-            style={styles.textArea}
-            placeholder="Provide detailed information about the issue..."
-            value={formData.description}
-            onChangeText={(value) => handleInputChange('description', value)}
-            multiline
-            numberOfLines={4}
-          />
-          
-          <Text style={styles.label}>Upload Photos (Optional)</Text>
-          <TouchableOpacity style={styles.uploadButton} onPress={selectImage}>
-            <Text style={styles.uploadButtonText}>📷 Add Photo</Text>
-          </TouchableOpacity>
-          
-          {selectedImages.length > 0 && (
-            <View style={styles.selectedImagesContainer}>
-              {selectedImages.map((image, index) => (
-                <View key={index} style={styles.selectedImageItem}>
-                  <Text style={styles.selectedImageName}>{image.name}</Text>
+              <Text style={styles.label}>Incident Date (If required)</Text>
+              <TouchableOpacity
+                style={styles.selectorCard}
+                onPress={() => { setDatePickerTarget('incidentDate'); setDatePickerVisible(true); }}
+                activeOpacity={0.85}
+              >
+                <View style={styles.selectorCardTextWrap}>
+                  <Text style={styles.selectorCardLabel}>Incident Date</Text>
+                  <Text style={[styles.selectorCardValue, !formData.incidentDate && styles.selectorCardPlaceholder]}>
+                    {formData.incidentDate || 'Select a date'}
+                  </Text>
+                </View>
+                <View style={styles.selectorCardIconWrap}><Text style={styles.selectorCardIcon}>▦</Text></View>
+              </TouchableOpacity>
+
+              <Text style={styles.label}>Are you filing a complaint against someone? *</Text>
+              <View style={styles.submitOptions}>
+                {[false, true].map((value) => {
+                  const selected = formData.isFilingComplaintAgainstSomeone === value;
+                  return (
+                    <TouchableOpacity
+                      key={String(value)}
+                      style={[styles.optionButton, selected && styles.optionButtonSelected]}
+                      onPress={() => selectFilingAgainstSomeone(value)}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={[styles.optionText, selected && styles.optionTextSelected]}>{value ? 'Yes' : 'No'}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {formData.isFilingComplaintAgainstSomeone && (
+                <View style={styles.respondentSection}>
+                  <Text style={styles.label}>
+                    {formData.isDefendantIdentityUnknown
+                      ? 'Respondent/Defendant identity is unknown'
+                      : 'Name of the Respondent/Defendant (Person being complained against) *'}
+                  </Text>
+                  {!formData.isDefendantIdentityUnknown && (
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Enter full name"
+                      value={formData.respondentName}
+                      onChangeText={(value) => handleInputChange('respondentName', value)}
+                    />
+                  )}
+
                   <TouchableOpacity
-                    style={styles.removeImageButton}
-                    onPress={() => removeImage(index)}
+                    style={styles.checkboxRow}
+                    onPress={() => selectUnknownDefendant(!formData.isDefendantIdentityUnknown)}
+                    activeOpacity={0.85}
                   >
+                    <View style={[styles.checkbox, formData.isDefendantIdentityUnknown && styles.checkboxChecked]}>
+                      {formData.isDefendantIdentityUnknown ? <Text style={styles.checkboxTick}>✓</Text> : null}
+                    </View>
+                    <Text style={styles.checkboxText}>I do not know the respondent’s name/identity</Text>
+                  </TouchableOpacity>
+
+                  {formData.isDefendantIdentityUnknown ? (
+                    <>
+                      <Text style={styles.label}>Identifying description *</Text>
+                      <Text style={styles.unknownIdentityNotice}>
+                        If unknown, please record identifying descriptions such as physical appearance, clothing, distinguishing marks/tattoos, or vehicle plate number or any other helpful information captured. This must be filed strictly “For Record Purposes / Police Referral,” not KP mediation.
+                      </Text>
+                      <TextInput
+                        style={styles.textArea}
+                        placeholder="Describe the respondent’s appearance or other identifying details..."
+                        value={formData.respondentIdentificationDescription}
+                        onChangeText={(value) => handleInputChange('respondentIdentificationDescription', value)}
+                        multiline
+                        maxLength={2000}
+                      />
+                    </>
+                  ) : null}
+
+                  <Text style={styles.label}>Relationship to the Respondent/Defendant</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. Neighbor, Relative, Co-worker"
+                    value={formData.respondentRelationship}
+                    onChangeText={(value) => handleInputChange('respondentRelationship', value)}
+                  />
+
+                  <Text style={styles.label}>Address of the Respondent/Defendant</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter address if known"
+                    value={formData.respondentAddress}
+                    onChangeText={(value) => handleInputChange('respondentAddress', value)}
+                  />
+
+                  <Text style={styles.label}>Contact number (If known)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter contact number if known"
+                    value={formData.respondentContactNumber}
+                    onChangeText={(value) => handleInputChange('respondentContactNumber', value)}
+                    keyboardType="phone-pad"
+                    maxLength={40}
+                  />
+
+                  {!formData.isDefendantIdentityUnknown && (
+                    <>
+                      <Text style={styles.label}>Email address of the Respondent (if known)</Text>
+                      <TextInput
+                        style={styles.input}
+                        placeholder="Enter email address if known"
+                        value={formData.respondentEmail}
+                        onChangeText={(value) => handleInputChange('respondentEmail', value)}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        maxLength={254}
+                      />
+                    </>
+                  )}
+                </View>
+              )}
+
+              <Text style={styles.label}>Chronological Narrative *</Text>
+              <Text style={styles.narrativeHint}>
+                Please provide as much information as you can, such as <Text style={styles.narrativeEmphasis}>Who</Text> was involved, <Text style={styles.narrativeEmphasis}>What</Text> happened, <Text style={styles.narrativeEmphasis}>Why</Text>, and <Text style={styles.narrativeEmphasis}>Witnesses (if any)</Text>.
+              </Text>
+              <TextInput
+                style={styles.textArea}
+                placeholder="Describe what happened in the order it occurred..."
+                value={formData.description}
+                onChangeText={(value) => handleInputChange('description', value)}
+                multiline
+                numberOfLines={4}
+                maxLength={9000}
+              />
+              <Text style={styles.characterCount}>{formData.description.length}/9000</Text>
+
+              <Text style={styles.label}>Are you filing this blotter for record purposes only or for KP Mediation / Conciliation? *</Text>
+              <View style={styles.submitOptions}>
+                <TouchableOpacity
+                  style={[styles.optionButton, formData.isForKpMediation === false && styles.optionButtonSelected]}
+                  onPress={() => handleInputChange('isForKpMediation', false)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[styles.optionText, formData.isForKpMediation === false && styles.optionTextSelected]}>
+                    {formData.isDefendantIdentityUnknown ? 'For Record Purposes / Police Referral' : 'For Record Purposes Only'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.optionButton,
+                    formData.isForKpMediation === true && styles.optionButtonSelected,
+                    formData.isDefendantIdentityUnknown && styles.optionButtonDisabled,
+                  ]}
+                  onPress={() => handleInputChange('isForKpMediation', true)}
+                  disabled={formData.isDefendantIdentityUnknown}
+                  activeOpacity={0.85}
+                >
+                  <Text style={[
+                    styles.optionText,
+                    formData.isForKpMediation === true && styles.optionTextSelected,
+                    formData.isDefendantIdentityUnknown && styles.optionTextDisabled,
+                  ]}>KP Mediation / Conciliation</Text>
+                </TouchableOpacity>
+              </View>
+
+              {formData.isForKpMediation === true ? (
+                <>
+                  <Text style={styles.label}>When is your earliest available for Mediation/Conciliation? *</Text>
+                  <TouchableOpacity
+                    style={styles.selectorCard}
+                    onPress={() => { setDatePickerTarget('earliestMediationDate'); setDatePickerVisible(true); }}
+                    activeOpacity={0.85}
+                  >
+                    <View style={styles.selectorCardTextWrap}>
+                      <Text style={styles.selectorCardLabel}>Earliest Available Date</Text>
+                      <Text style={[styles.selectorCardValue, !formData.earliestMediationDate && styles.selectorCardPlaceholder]}>
+                        {formData.earliestMediationDate || 'Select a date'}
+                      </Text>
+                    </View>
+                    <View style={styles.selectorCardIconWrap}><Text style={styles.selectorCardIcon}>▦</Text></View>
+                  </TouchableOpacity>
+                </>
+              ) : null}
+            </>
+          )}
+
+          {currentStep === 1 && (
+            <>
+              <Text style={styles.evidenceHint}>Attach up to five photos or videos as evidence. Each file must be 50 MB or smaller. This step is optional.</Text>
+              <TouchableOpacity style={styles.uploadButton} onPress={selectEvidence}>
+                <Text style={styles.uploadButtonText}>Add Photos or Videos</Text>
+              </TouchableOpacity>
+              {selectedEvidence.map((evidence, index) => (
+                <View key={`${evidence.uri}-${index}`} style={styles.selectedImageItem}>
+                  <View style={styles.mediaItemTextWrap}>
+                    <Text style={styles.mediaItemType}>{evidence.mediaType === 'video' ? 'VIDEO' : 'PHOTO'}</Text>
+                    <Text style={styles.selectedImageName} numberOfLines={2}>{evidence.name}</Text>
+                  </View>
+                  <TouchableOpacity style={styles.removeImageButton} onPress={() => removeEvidence(index)}>
                     <Text style={styles.removeImageText}>×</Text>
                   </TouchableOpacity>
                 </View>
               ))}
+              {selectedEvidence.length > 0 ? (
+                <Text style={styles.evidenceCount}>{selectedEvidence.length} of {MAX_EVIDENCE_FILES} files selected</Text>
+              ) : null}
+            </>
+          )}
+
+          {currentStep === 2 && (
+            <>
+              <View style={styles.reviewCard}>
+                <Text style={styles.reviewSectionTitle}>Blotter details</Text>
+                {[
+                  ['Blotter Title', formData.title],
+                  ['Category', formData.category],
+                  ['Sub Category', formData.subCategory],
+                  ['Location', formData.location],
+                  ['Incident Date', formData.incidentDate || 'Not provided'],
+                  ['Filing against someone', formData.isFilingComplaintAgainstSomeone ? 'Yes' : 'No'],
+                  ...(formData.isFilingComplaintAgainstSomeone ? [
+                    ['Respondent/Defendant', formData.isDefendantIdentityUnknown ? 'Unknown' : formData.respondentName],
+                    ['Relationship', formData.respondentRelationship || 'Not provided'],
+                    ['Address', formData.respondentAddress || 'Not provided'],
+                    ['Contact number', formData.respondentContactNumber || 'Not provided'],
+                    ...(!formData.isDefendantIdentityUnknown ? [['Email address', formData.respondentEmail || 'Not provided']] : []),
+                    ...(formData.isDefendantIdentityUnknown ? [['Identifying description', formData.respondentIdentificationDescription]] : []),
+                  ] : []),
+                  ['Chronological Narrative', formData.description],
+                  ['Filing purpose', formData.isForKpMediation
+                    ? 'KP Mediation / Conciliation'
+                    : formData.isDefendantIdentityUnknown ? 'For Record Purposes / Police Referral' : 'For Record Purposes Only'],
+                  ...(formData.isForKpMediation ? [['Earliest mediation date', formData.earliestMediationDate]] : []),
+                  ['Evidence', selectedEvidence.length ? `${selectedEvidence.length} photo/video file(s)` : 'None attached'],
+                ].map(([label, value]) => (
+                  <View key={label} style={styles.reviewRow}>
+                    <Text style={styles.reviewLabel}>{label}</Text>
+                    <Text style={styles.reviewValue}>{value}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <Text style={styles.label}>Upload ID for verification *</Text>
+              <Text style={styles.evidenceHint}>Attach a clear photo of your valid ID to support this official blotter.</Text>
+              <TouchableOpacity style={styles.uploadButton} onPress={selectEvidenceId} disabled={uploadingId}>
+                <Text style={styles.uploadButtonText}>{uploadingId ? 'Uploading ID...' : evidenceIdUrl ? 'Replace ID' : 'Upload ID'}</Text>
+              </TouchableOpacity>
+              {evidenceIdUrl ? (
+                <View style={styles.idPreviewContainer}>
+                  <Image source={{ uri: evidenceIdUrl }} style={styles.idPreview} resizeMode="cover" />
+                  <Text style={styles.idAttachedText}>ID attached</Text>
+                </View>
+              ) : null}
+
+              <Text style={styles.label}>eSignature *</Text>
+              <Text style={styles.evidenceHint}>Sign below to confirm this submission.</Text>
+              <SignaturePad onChange={setESignature} />
+
+              <TouchableOpacity
+                style={styles.checkboxRow}
+                onPress={() => handleInputChange('certificationAcknowledged', !formData.certificationAcknowledged)}
+                activeOpacity={0.85}
+              >
+                <View style={[styles.checkbox, formData.certificationAcknowledged && styles.checkboxChecked]}>
+                  {formData.certificationAcknowledged ? <Text style={styles.checkboxTick}>✓</Text> : null}
+                </View>
+                <Text style={styles.checkboxText}>{CERTIFICATION_TEXT}</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
+          {currentStep === 3 && (
+            <View style={styles.confirmationCard}>
+              <View style={styles.successIconWrap}><Text style={styles.successIcon}>✓</Text></View>
+              <Text style={styles.successTitle}>Blotter Submitted</Text>
+              <Text style={styles.successBody}>Your report has been received and is now in the system.</Text>
+              <View style={styles.successIdCard}>
+                <Text style={styles.successIdLabel}>Case ID</Text>
+                <Text style={styles.successIdValue}>{submittedBlotterId || 'Pending assignment'}</Text>
+              </View>
+              <Text style={styles.confirmationNote}>
+                Please allow Barangay officials 1–2 business days to attend to your blotter. If additional information is needed, we will reach out by visiting you or contacting the phone number provided in your blotter.
+              </Text>
+              <TouchableOpacity
+                style={styles.successPrimaryButton}
+                onPress={() => {
+                  clearFormFields();
+                  navigation.navigate('Status');
+                }}
+                activeOpacity={0.9}
+              >
+                <Text style={styles.successPrimaryButtonText}>View Status</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.successSecondaryButton}
+                onPress={clearFormFields}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.successSecondaryButtonText}>Submit Another Blotter</Text>
+              </TouchableOpacity>
             </View>
           )}
-          
-          <Text style={styles.label}>Submit As</Text>
-          <View style={styles.submitOptions}>
-            <TouchableOpacity
-              style={[
-                styles.optionButton,
-                !formData.isAnonymous && styles.optionButtonSelected
-              ]}
-              onPress={() => handleInputChange('isAnonymous', false)}
-            >
-              <Text style={[
-                styles.optionText,
-                !formData.isAnonymous && styles.optionTextSelected
-              ]}>👤 With Account</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[
-                styles.optionButton,
-                formData.isAnonymous && styles.optionButtonSelected
-              ]}
-              onPress={() => handleInputChange('isAnonymous', true)}
-            >
-              <Text style={[
-                styles.optionText,
-                formData.isAnonymous && styles.optionTextSelected
-              ]}>🔒 Anonymous</Text>
-            </TouchableOpacity>
-          </View>
 
-          {formData.isAnonymous && (
-            <TextInput
-              style={styles.input}
-              placeholder="Contact information (optional - phone or email)"
-              value={formData.anonymousContact}
-              onChangeText={(value) => handleInputChange('anonymousContact', value)}
-            />
+          {currentStep < 3 && (
+            <View style={styles.stepActions}>
+              {currentStep > 0 ? (
+                <TouchableOpacity
+                  style={[styles.stepActionButton, styles.stepBackButton]}
+                  onPress={() => goToStep(currentStep - 1)}
+                  activeOpacity={0.85}
+                >
+                  <Text style={styles.stepBackButtonText}>Back</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                style={[
+                  styles.stepActionButton,
+                  styles.stepContinueButton,
+                  (!isVerified || isLoading) && styles.buttonDisabled,
+                  currentStep === 0 && styles.stepContinueButtonFirst,
+                ]}
+                disabled={!isVerified || isLoading}
+                onPress={() => {
+                  if (currentStep === 0) {
+                    if (validateDetailsStep()) goToStep(1);
+                  } else if (currentStep === 1) {
+                    goToStep(2);
+                  } else {
+                    handleSubmit();
+                  }
+                }}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.submitButtonText}>
+                  {currentStep === 2
+                    ? (isLoading ? 'Submitting...' : 'Submit Blotter')
+                    : currentStep === 1 ? 'Review' : 'Continue to Evidence'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           )}
-          
-          <TouchableOpacity
-            style={[styles.submitButton, isLoading && styles.buttonDisabled]}
-            onPress={handleSubmit}
-            disabled={isLoading}
-          >
-            <Text style={styles.submitButtonText}>
-              {isLoading ? 'Submitting...' : 'Submit Blotter'}
-            </Text>
-          </TouchableOpacity>
         </View>
       </ScrollView>
-
-      <Modal
-        visible={successModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSuccessModalVisible(false)}
-      >
-        <View style={styles.successBackdrop}>
-          <View style={styles.successCard}>
-            <View style={styles.successIconWrap}>
-              <Text style={styles.successIcon}>✓</Text>
-            </View>
-            <Text style={styles.successTitle}>Blotter Submitted</Text>
-            <Text style={styles.successBody}>
-              Your report has been received and is now in the system.
-            </Text>
-
-            <View style={styles.successIdCard}>
-              <Text style={styles.successIdLabel}>Blotter ID</Text>
-              <Text style={styles.successIdValue}>
-                {submittedBlotterId || 'Pending assignment'}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={styles.successPrimaryButton}
-              onPress={() => {
-                              clearFormFields();
-                              setSuccessModalVisible(false);
-                              navigation.navigate('Status');
-                            }}
-              activeOpacity={0.9}
-            >
-              <Text style={styles.successPrimaryButtonText}>View Status</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.successSecondaryButton}
-              onPress={() => {
-                clearFormFields();
-                setSuccessModalVisible(false);
-              }}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.successSecondaryButtonText}>Close</Text>
-            </TouchableOpacity>
-
-          </View>
-        </View>
-      </Modal>
 
       <Modal
         visible={selectionSheet.visible}
@@ -503,36 +975,99 @@ const BlotterScreen = ({ navigation }) => {
           <TouchableOpacity style={styles.sheetBackdropTouch} activeOpacity={1} onPress={closeSelectionSheet} />
           <View style={styles.sheetCard}>
             <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>
-              {selectionSheet.type === 'category' ? 'Select Category' : 'Select Priority'}
-            </Text>
+            <Text style={styles.sheetTitle}>{selectionSheet.type === 'subCategory' ? 'Select Subcategory' : 'Select Category'}</Text>
             <Text style={styles.sheetSubtitle}>
-              {selectionSheet.type === 'category'
-                ? 'Choose the category that best fits your blotter.'
-                : 'Choose the urgency level for this blotter.'}
+              {selectionSheet.type === 'subCategory' ? 'Choose the issue that best describes your report.' : 'Choose the category that best fits your blotter.'}
             </Text>
 
-            {(selectionSheet.type === 'category' ? categories : priorities).map((item) => {
-              const selectedValue = selectionSheet.type === 'category' ? formData.category : formData.priority;
-              const isSelected = selectedValue === item;
+            <ScrollView style={styles.sheetOptionsList} keyboardShouldPersistTaps="handled">
+              {(selectionSheet.type === 'subCategory' ? (categories[formData.category] || []) : Object.keys(categories)).map((item) => {
+                const isSelected = selectionSheet.type === 'subCategory'
+                  ? formData.subCategory === item
+                  : formData.category === item;
 
-              return (
-                <TouchableOpacity
-                  key={item}
-                  style={[styles.sheetOption, isSelected && styles.sheetOptionSelected]}
-                  onPress={() => handleSelection(item)}
-                  activeOpacity={0.85}
-                >
-                  <Text style={[styles.sheetOptionText, isSelected && styles.sheetOptionTextSelected]}>
-                    {item}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+                return (
+                  <TouchableOpacity
+                    key={item}
+                    style={[styles.sheetOption, isSelected && styles.sheetOptionSelected]}
+                    onPress={() => handleSelection(item)}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={[styles.sheetOptionText, isSelected && styles.sheetOptionTextSelected]}>
+                      {item}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
             <TouchableOpacity style={styles.sheetCloseButton} onPress={closeSelectionSheet} activeOpacity={0.85}>
               <Text style={styles.sheetCloseButtonText}>Cancel</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={datePickerVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDatePickerVisible(false)}
+      >
+        <View style={styles.sheetBackdrop}>
+          <TouchableOpacity style={styles.sheetBackdropTouch} activeOpacity={1} onPress={() => setDatePickerVisible(false)} />
+          <View style={styles.datePickerCard}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>{datePickerTarget === 'incidentDate' ? 'Select Incident Date' : 'Select Earliest Mediation Date'}</Text>
+            <View style={styles.calendarHeader}>
+              <TouchableOpacity
+                style={styles.calendarNavButton}
+                onPress={() => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+                accessibilityLabel="Previous month"
+              >
+                <Text style={styles.calendarNavText}>‹</Text>
+              </TouchableOpacity>
+              <Text style={styles.calendarMonthText}>{visibleMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Text>
+              <TouchableOpacity
+                style={styles.calendarNavButton}
+                onPress={() => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+                accessibilityLabel="Next month"
+              >
+                <Text style={styles.calendarNavText}>›</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.calendarGrid}>
+              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+                <View key={day} style={styles.calendarCell}>
+                  <Text style={styles.calendarWeekday}>{day}</Text>
+                </View>
+              ))}
+              {calendarDays.map((date, index) => {
+                const dateValue = date ? formatDateValue(date) : '';
+                const isSelected = dateValue && dateValue === formData[datePickerTarget];
+                return (
+                  <TouchableOpacity
+                    key={`${visibleMonth.getFullYear()}-${visibleMonth.getMonth()}-${index}`}
+                    disabled={!date}
+                    style={[styles.calendarCell, isSelected && styles.calendarSelectedCell]}
+                    onPress={() => {
+                      handleInputChange(datePickerTarget, dateValue);
+                      setDatePickerVisible(false);
+                    }}
+                  >
+                    <Text style={[styles.calendarDayText, isSelected && styles.calendarSelectedDayText]}>{date ? date.getDate() : ''}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.calendarActions}>
+              <TouchableOpacity onPress={() => { handleInputChange(datePickerTarget, ''); setDatePickerVisible(false); }}>
+                <Text style={styles.calendarClearText}>Clear Date</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.calendarCancelButton} onPress={() => setDatePickerVisible(false)}>
+                <Text style={styles.calendarCancelText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -598,8 +1133,68 @@ const styles = StyleSheet.create({
     opacity: 0.7,
     color: '#666',
   },
+  verificationNotice: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: '#fff7ed',
+    color: '#9a3412',
+    fontSize: 14,
+  },
   formContainer: {
     paddingHorizontal: 20,
+  },
+  stepHeader: {
+    marginBottom: 22,
+  },
+  stepCount: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#64748b',
+    marginBottom: 12,
+  },
+  stepProgressRow: {
+    flexDirection: 'row',
+    marginBottom: 16,
+  },
+  stepProgressItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  stepProgressDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#e8edf4',
+    marginBottom: 5,
+  },
+  stepProgressDotActive: {
+    backgroundColor: '#2457d6',
+  },
+  stepProgressNumber: {
+    fontSize: 12,
+    color: '#64748b',
+    fontWeight: '700',
+  },
+  stepProgressNumberActive: {
+    color: '#fff',
+  },
+  stepProgressLabel: {
+    fontSize: 9,
+    textAlign: 'center',
+    color: '#64748b',
+  },
+  stepProgressLabelActive: {
+    color: '#2457d6',
+    fontWeight: '700',
+  },
+  stepTitle: {
+    fontSize: 22,
+    color: '#102033',
+    fontWeight: '800',
   },
   label: {
     fontSize: 16,
@@ -625,6 +1220,40 @@ const styles = StyleSheet.create({
     minHeight: 120,
     marginBottom: 16,
     backgroundColor: '#f8f9fa',
+  },
+  narrativeHint: {
+    color: '#596579',
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: -2,
+    marginBottom: 8,
+  },
+  narrativeEmphasis: {
+    fontWeight: '700',
+    color: '#24364b',
+  },
+  unknownIdentityNotice: {
+    color: '#9a3412',
+    backgroundColor: '#fff7ed',
+    borderRadius: 10,
+    padding: 12,
+    fontSize: 14,
+    lineHeight: 20,
+    marginBottom: 12,
+  },
+  evidenceHint: {
+    color: '#596579',
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: -2,
+    marginBottom: 8,
+  },
+  characterCount: {
+    alignSelf: 'flex-end',
+    color: '#64748b',
+    fontSize: 12,
+    marginTop: -10,
+    marginBottom: 16,
   },
   selectorCard: {
     borderWidth: 1,
@@ -698,6 +1327,34 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: -8 },
     elevation: 12,
   },
+  datePickerCard: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 24,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 16,
+    marginBottom: 10,
+  },
+  calendarNavButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f1f5f9' },
+  calendarNavText: { fontSize: 28, lineHeight: 32, color: '#1554a6' },
+  calendarMonthText: { fontSize: 17, fontWeight: '700', color: '#102033' },
+  calendarGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  calendarCell: { width: '14.2857%', height: 44, alignItems: 'center', justifyContent: 'center' },
+  calendarWeekday: { color: '#64748b', fontSize: 12, fontWeight: '600' },
+  calendarDayText: { color: '#162133', fontSize: 15 },
+  calendarSelectedCell: { backgroundColor: '#2457d6', borderRadius: 22 },
+  calendarSelectedDayText: { color: '#fff', fontWeight: '700' },
+  calendarActions: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
+  calendarClearText: { color: '#2457d6', fontWeight: '600', padding: 10 },
+  calendarCancelButton: { backgroundColor: '#eef2f7', borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10 },
+  calendarCancelText: { color: '#162133', fontWeight: '600' },
   sheetHandle: {
     width: 44,
     height: 5,
@@ -717,6 +1374,9 @@ const styles = StyleSheet.create({
     color: '#6b778c',
     fontSize: 14,
     lineHeight: 20,
+  },
+  sheetOptionsList: {
+    maxHeight: 420,
   },
   sheetOption: {
     flexDirection: 'row',
@@ -800,6 +1460,25 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 18,
   },
+  confirmationCard: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 20,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 24,
+  },
+  confirmationNote: {
+    width: '100%',
+    color: '#334155',
+    backgroundColor: '#eff6ff',
+    borderRadius: 12,
+    padding: 14,
+    lineHeight: 21,
+    fontSize: 14,
+    marginBottom: 18,
+  },
   successIdCard: {
     width: '100%',
     borderRadius: 20,
@@ -861,6 +1540,49 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#007AFF',
   },
+  idPreviewContainer: {
+    marginBottom: 18,
+    alignItems: 'flex-start',
+  },
+  idPreview: {
+    width: 220,
+    height: 140,
+    borderRadius: 8,
+    backgroundColor: '#f1f5f9',
+  },
+  idAttachedText: {
+    color: '#15803d',
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 6,
+  },
+  signaturePad: {
+    height: 160,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    backgroundColor: '#fff',
+    overflow: 'hidden',
+  },
+  signaturePlaceholder: {
+    position: 'absolute',
+    top: 68,
+    left: 0,
+    right: 0,
+    textAlign: 'center',
+    color: '#94a3b8',
+    fontSize: 15,
+  },
+  signatureClearButton: {
+    alignSelf: 'flex-end',
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    marginBottom: 12,
+  },
+  signatureClearText: {
+    color: '#2457d6',
+    fontWeight: '600',
+  },
   selectedImagesContainer: {
     marginBottom: 16,
   },
@@ -877,6 +1599,84 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#1a1a1a',
     flex: 1,
+  },
+  mediaItemTextWrap: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  mediaItemType: {
+    color: '#2457d6',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    marginBottom: 3,
+  },
+  evidenceCount: {
+    color: '#64748b',
+    fontSize: 13,
+    marginBottom: 16,
+  },
+  reviewCard: {
+    backgroundColor: '#f8fafc',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 22,
+  },
+  reviewSectionTitle: {
+    color: '#102033',
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  reviewRow: {
+    borderTopWidth: 1,
+    borderTopColor: '#e2e8f0',
+    paddingVertical: 10,
+  },
+  reviewLabel: {
+    color: '#64748b',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
+  reviewValue: {
+    color: '#162133',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    marginVertical: 12,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#94a3b8',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+  },
+  checkboxChecked: {
+    borderColor: '#2457d6',
+    backgroundColor: '#2457d6',
+  },
+  checkboxTick: {
+    color: '#fff',
+    fontSize: 15,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  checkboxText: {
+    flex: 1,
+    color: '#24364b',
+    fontSize: 14,
+    lineHeight: 20,
   },
   removeImageButton: {
     width: 24,
@@ -913,12 +1713,48 @@ const styles = StyleSheet.create({
     backgroundColor: '#007AFF',
     borderColor: '#007AFF',
   },
+  optionButtonDisabled: {
+    backgroundColor: '#f1f5f9',
+    borderColor: '#cbd5e1',
+  },
   optionText: {
     fontSize: 14,
     color: '#1a1a1a',
   },
   optionTextSelected: {
     color: '#fff',
+  },
+  optionTextDisabled: {
+    color: '#94a3b8',
+  },
+  stepActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+    marginBottom: 30,
+  },
+  stepActionButton: {
+    flex: 1,
+    minHeight: 50,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  stepBackButton: {
+    backgroundColor: '#eef2f7',
+  },
+  stepBackButtonText: {
+    color: '#334155',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  stepContinueButton: {
+    backgroundColor: '#007AFF',
+  },
+  stepContinueButtonFirst: {
+    marginLeft: 'auto',
+    maxWidth: '100%',
   },
   submitButton: {
     backgroundColor: '#007AFF',

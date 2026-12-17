@@ -1,1 +1,9 @@
 ﻿.env
+.env.*
+!.env.example
+node_modules/
+build/
+dist/
+server/uploads/
+android/local.properties
+.expo/
