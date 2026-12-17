@@ -3,6 +3,8 @@ const MailSettings = require('../models/MailSettings');
 
 const SETTINGS_KEY = 'default';
 
+const getMailProvider = () => (process.env.EMAIL_PROVIDER || 'smtp').trim().toLowerCase();
+
 const normalizeSecure = (value, port) => {
   if (typeof value === 'boolean') {
     return value;
@@ -96,7 +98,76 @@ const buildTransportConfig = (settings) => {
   };
 };
 
+const normalizeRecipients = (value) => {
+  const entries = Array.isArray(value) ? value : [value];
+  return entries
+    .filter((entry) => typeof entry === 'string')
+    .flatMap((entry) => entry.split(','))
+    .map((address) => address.trim())
+    .filter(Boolean);
+};
+
+const sendResendEmail = async (message) => {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM_EMAIL;
+  if (!apiKey || !from) {
+    throw new Error('Resend requires RESEND_API_KEY and RESEND_FROM_EMAIL in the server environment.');
+  }
+
+  const to = normalizeRecipients(message.to);
+  if (to.length === 0) {
+    throw new Error('At least one recipient is required to send an email.');
+  }
+
+  const cc = normalizeRecipients(message.cc);
+  const bcc = normalizeRecipients(message.bcc);
+  const payload = {
+    from,
+    to,
+    subject: String(message.subject || ''),
+    ...(message.text ? { text: String(message.text) } : {}),
+    ...(message.html ? { html: String(message.html) } : {}),
+    ...(cc.length > 0 ? { cc } : {}),
+    ...(bcc.length > 0 ? { bcc } : {})
+  };
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(30000)
+  });
+  const responseData = await response.json().catch(() => null);
+
+  if (!response.ok) {
+    const detail = typeof responseData?.message === 'string'
+      ? responseData.message
+      : 'The provider rejected the request.';
+    throw new Error(`Resend API request failed (${response.status}): ${detail}`);
+  }
+  if (!responseData?.id) {
+    throw new Error('Resend API did not return an email ID.');
+  }
+
+  return {
+    messageId: responseData.id,
+    accepted: to,
+    rejected: [],
+    response: `Resend accepted email ${responseData.id}`
+  };
+};
+
 const getMailTransport = async () => {
+  const provider = getMailProvider();
+  if (provider === 'resend') {
+    return { sendMail: sendResendEmail };
+  }
+  if (provider !== 'smtp') {
+    throw new Error(`Unsupported email provider: ${provider}`);
+  }
+
   const settings = await getResolvedMailSettings();
   const config = buildTransportConfig(settings);
 
@@ -108,10 +179,37 @@ const getMailTransport = async () => {
 };
 
 const getMailSettingsResponse = async () => {
+  const provider = getMailProvider();
+  if (provider === 'resend') {
+    const hasApiKey = !!process.env.RESEND_API_KEY;
+    const smtpFromEmail = process.env.RESEND_FROM_EMAIL || '';
+    const configured = hasApiKey && !!smtpFromEmail;
+    return {
+      key: SETTINGS_KEY,
+      provider,
+      smtpHost: '',
+      smtpPort: null,
+      smtpSecure: false,
+      smtpUser: '',
+      smtpFromEmail,
+      isActive: configured,
+      configured,
+      source: 'env',
+      hasPassword: false,
+      hasApiKey,
+      updatedAt: null,
+      createdAt: null
+    };
+  }
+  if (provider !== 'smtp') {
+    throw new Error(`Unsupported email provider: ${provider}`);
+  }
+
   const settings = await getResolvedMailSettings();
 
   return {
     key: SETTINGS_KEY,
+    provider,
     smtpHost: settings.smtpHost || '',
     smtpPort: settings.smtpPort || null,
     smtpSecure: !!settings.smtpSecure,
@@ -121,6 +219,7 @@ const getMailSettingsResponse = async () => {
     configured: !!settings.configured,
     source: settings.source,
     hasPassword: !!settings.hasPassword,
+    hasApiKey: false,
     updatedAt: settings.updatedAt || null,
     createdAt: settings.createdAt || null
   };
@@ -157,22 +256,31 @@ const saveMailSettings = async ({ smtpHost, smtpPort, smtpSecure, smtpUser, smtp
   return updated;
 };
 
-const testMailSettings = async ({ to, subject, text, html }) => {
+const testMailSettings = async ({ to }) => {
+  const recipient = typeof to === 'string' ? to.trim() : '';
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    return { success: false, message: 'Enter a valid test recipient email address.' };
+  }
+
+  const settings = await getMailSettingsResponse();
+  if (!settings.configured) {
+    const providerName = settings.provider === 'resend' ? 'Resend API' : 'SMTP';
+    return { success: false, message: `${providerName} is not configured.` };
+  }
+
   const transport = await getMailTransport();
   if (!transport) {
     return { success: false, message: 'SMTP is not configured' };
   }
 
-  const resolved = await getResolvedMailSettings();
   await transport.sendMail({
-    from: resolved.smtpFromEmail || resolved.smtpUser,
-    to,
-    subject,
-    text,
-    html
+    from: settings.smtpFromEmail,
+    to: recipient,
+    subject: 'BarangayConnect email delivery test',
+    text: 'This test confirms that BarangayConnect can send email using the active mail provider.'
   });
 
-  return { success: true };
+  return { success: true, message: `Test email sent successfully to ${recipient}.` };
 };
 
 module.exports = {

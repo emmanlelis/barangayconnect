@@ -13,6 +13,7 @@ const MailSettings = () => {
   const [testing, setTesting] = useState(false);
   const [settings, setSettings] = useState(null);
   const [testResult, setTestResult] = useState(null);
+  const [testRecipient, setTestRecipient] = useState('');
 
   useEffect(() => {
     fetchSettings();
@@ -62,14 +63,19 @@ const MailSettings = () => {
   };
 
   const handleTest = async () => {
+    const recipient = testRecipient.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      message.warning('Enter a valid test recipient email address');
+      return;
+    }
+
     try {
       setTesting(true);
       setTestResult(null);
-      const values = form.getFieldsValue();
-      const response = await adminAPI.testMailSettings(values);
+      const response = await adminAPI.testMailSettings({ to: recipient });
       setTestResult(response.data);
       if (response.data.success) {
-        message.success('Test email sent successfully!');
+        message.success(response.data.message || 'Test email sent successfully!');
       } else {
         message.error(response.data.message || 'Failed to send test email');
       }
@@ -100,46 +106,60 @@ const MailSettings = () => {
             Mail Settings
           </Title>
           <Text type="secondary">
-            Configure SMTP settings for sending emails (password reset, subpoenas, notifications)
+            Configure email delivery for password resets, subpoenas, notifications, and generated documents
           </Text>
         </div>
 
-        {settings?.source === 'env' && (
+        {settings?.provider === 'resend' ? (
           <Alert
-            message="Using Environment Variables"
-            description="Mail settings are currently loaded from server environment variables. Save new settings to store them in the database."
-            type="info"
+            message={settings.configured ? 'Resend API Active' : 'Resend API Not Configured'}
+            description={settings.configured
+              ? 'Email is sent through Resend over HTTPS. SMTP settings below are not used.'
+              : 'Set EMAIL_PROVIDER=resend, RESEND_API_KEY, and RESEND_FROM_EMAIL in the Render backend environment. The sender address must be verified with Resend.'}
+            type={settings.configured ? 'success' : 'error'}
             showIcon
             style={{ marginBottom: '24px' }}
           />
-        )}
+        ) : (
+          <>
+            {settings?.source === 'env' && (
+              <Alert
+                message="Using Environment Variables"
+                description="Mail settings are currently loaded from server environment variables. Save new settings to store them in the database."
+                type="info"
+                showIcon
+                style={{ marginBottom: '24px' }}
+              />
+            )}
 
-        {settings?.configured && (
-          <Alert
-            message={
-              <span>
-                Status: <Tag color={settings.isActive ? 'green' : 'orange'}>
-                  {settings.isActive ? 'Active' : 'Inactive'}
-                </Tag>
-              </span>
-            }
-            description={settings.source === 'database' 
-              ? 'Settings are stored in database and will be used for sending emails.' 
-              : 'Settings from environment variables will be used as fallback.'}
-            type={settings.isActive ? 'success' : 'warning'}
-            showIcon
-            style={{ marginBottom: '24px' }}
-          />
-        )}
+            {settings?.configured && (
+              <Alert
+                message={
+                  <span>
+                    Status: <Tag color={settings.isActive ? 'green' : 'orange'}>
+                      {settings.isActive ? 'Active' : 'Inactive'}
+                    </Tag>
+                  </span>
+                }
+                description={settings.source === 'database'
+                  ? 'Settings are stored in database and will be used for sending emails.'
+                  : 'Settings from environment variables will be used as fallback.'}
+                type={settings.isActive ? 'success' : 'warning'}
+                showIcon
+                style={{ marginBottom: '24px' }}
+              />
+            )}
 
-        {!settings?.configured && (
-          <Alert
-            message="SMTP Not Configured"
-            description="Please configure SMTP settings below to enable email sending features."
-            type="error"
-            showIcon
-            style={{ marginBottom: '24px' }}
-          />
+            {!settings?.configured && (
+              <Alert
+                message="SMTP Not Configured"
+                description="Please configure SMTP settings below to enable email sending features."
+                type="error"
+                showIcon
+                style={{ marginBottom: '24px' }}
+              />
+            )}
+          </>
         )}
 
         <Form
@@ -151,98 +171,116 @@ const MailSettings = () => {
             isActive: true
           }}
         >
-          <Divider orientation="left">SMTP Configuration</Divider>
+          {settings?.provider !== 'resend' && (
+            <>
+              <Divider orientation="left">SMTP Configuration</Divider>
 
-          <Form.Item
-            label="SMTP Host"
-            name="smtpHost"
-            rules={[{ required: true, message: 'Please enter SMTP host' }]}
-            tooltip="e.g., smtp.gmail.com, smtp.mailgun.org"
-          >
-            <Input placeholder="smtp.gmail.com" />
-          </Form.Item>
+              <Form.Item
+                label="SMTP Host"
+                name="smtpHost"
+                rules={[{ required: true, message: 'Please enter SMTP host' }]}
+                tooltip="e.g., smtp.gmail.com, smtp.mailgun.org"
+              >
+                <Input placeholder="smtp.gmail.com" />
+              </Form.Item>
 
-          <Form.Item
-            label="SMTP Port"
-            name="smtpPort"
-            rules={[
-              { required: true, message: 'Please enter SMTP port' },
-              { type: 'number', min: 1, max: 65535, message: 'Port must be between 1 and 65535' }
-            ]}
-            tooltip="Typically 587 (TLS) or 465 (SSL)"
-          >
-            <Input type="number" placeholder="587" style={{ width: '150px' }} />
-          </Form.Item>
+              <Form.Item
+                label="SMTP Port"
+                name="smtpPort"
+                rules={[
+                  { required: true, message: 'Please enter SMTP port' },
+                  { type: 'number', min: 1, max: 65535, message: 'Port must be between 1 and 65535' }
+                ]}
+                tooltip="Typically 587 (TLS) or 465 (SSL)"
+              >
+                <Input type="number" placeholder="587" style={{ width: '150px' }} />
+              </Form.Item>
 
-          <Form.Item
-            label="Use SSL/TLS (Port 465)"
-            name="smtpSecure"
-            valuePropName="checked"
-            tooltip="Enable for port 465, disable for port 587"
-          >
-            <Switch />
-          </Form.Item>
+              <Form.Item
+                label="Use SSL/TLS (Port 465)"
+                name="smtpSecure"
+                valuePropName="checked"
+                tooltip="Enable for port 465, disable for port 587"
+              >
+                <Switch />
+              </Form.Item>
 
-          <Divider orientation="left">Authentication</Divider>
+              <Divider orientation="left">Authentication</Divider>
 
-          <Form.Item
-            label="SMTP Username / Email"
-            name="smtpUser"
-            rules={[{ required: true, message: 'Please enter SMTP username or email' }]}
-            tooltip="Your email address or app-specific username"
-          >
-            <Input placeholder="your-email@gmail.com" />
-          </Form.Item>
+              <Form.Item
+                label="SMTP Username / Email"
+                name="smtpUser"
+                rules={[{ required: true, message: 'Please enter SMTP username or email' }]}
+                tooltip="Your email address or app-specific username"
+              >
+                <Input placeholder="your-email@gmail.com" />
+              </Form.Item>
 
-          <Form.Item
-            label="SMTP Password / App Password"
-            name="smtpPass"
-            rules={[{ required: true, message: 'Please enter SMTP password' }]}
-            tooltip="For Gmail, use an App Password (16 characters)"
-          >
-            <Input.Password placeholder="Enter password or app password" />
-          </Form.Item>
+              <Form.Item
+                label="SMTP Password / App Password"
+                name="smtpPass"
+                rules={[{ required: true, message: 'Please enter SMTP password' }]}
+                tooltip="For Gmail, use an App Password (16 characters)"
+              >
+                <Input.Password placeholder="Enter password or app password" />
+              </Form.Item>
 
-          <Form.Item
-            label="From Email Address"
-            name="smtpFromEmail"
-            rules={[
-              { required: true, message: 'Please enter from email' },
-              { type: 'email', message: 'Please enter a valid email address' }
-            ]}
-            tooltip="The email address that will appear in the 'From' field"
-          >
-            <Input placeholder="noreply@barangayconnect.com" />
-          </Form.Item>
+              <Form.Item
+                label="From Email Address"
+                name="smtpFromEmail"
+                rules={[
+                  { required: true, message: 'Please enter from email' },
+                  { type: 'email', message: 'Please enter a valid email address' }
+                ]}
+                tooltip="The email address that will appear in the 'From' field"
+              >
+                <Input placeholder="noreply@barangayconnect.com" />
+              </Form.Item>
 
-          <Divider orientation="left">Settings</Divider>
+              <Divider orientation="left">Settings</Divider>
 
-          <Form.Item
-            label="Use Database Settings"
-            name="isActive"
-            valuePropName="checked"
-            tooltip="When enabled, database settings take priority over environment variables"
-          >
-            <Switch />
-          </Form.Item>
+              <Form.Item
+                label="Use Database Settings"
+                name="isActive"
+                valuePropName="checked"
+                tooltip="When enabled, database settings take priority over environment variables"
+              >
+                <Switch />
+              </Form.Item>
+            </>
+          )}
 
           <Divider />
 
+          <Form.Item
+            label="Test Recipient Email"
+            help="Use an address you control. The test email is sent only after you click Send Test Email."
+          >
+            <Input
+              type="email"
+              value={testRecipient}
+              onChange={(event) => setTestRecipient(event.target.value)}
+              placeholder="you@example.com"
+            />
+          </Form.Item>
+
           <Form.Item>
             <Space>
-              <Button 
-                type="primary" 
-                htmlType="submit" 
-                icon={<SaveOutlined />}
-                loading={saving}
-              >
-                Save Settings
-              </Button>
-              <Button 
+              {settings?.provider !== 'resend' && (
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  icon={<SaveOutlined />}
+                  loading={saving}
+                >
+                  Save Settings
+                </Button>
+              )}
+              <Button
                 icon={<SendOutlined />}
                 onClick={handleTest}
                 loading={testing}
-                disabled={!form.getFieldValue('smtpHost') || !form.getFieldValue('smtpUser')}
+                disabled={!settings?.configured || !testRecipient.trim()}
               >
                 Send Test Email
               </Button>

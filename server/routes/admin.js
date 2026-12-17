@@ -2068,12 +2068,7 @@ router.post('/mail-settings',
 router.post('/mail-settings/test',
   authorize('admin'),
   [
-    body('smtpHost').optional().trim().notEmpty(),
-    body('smtpPort').optional().isInt({ min: 1, max: 65535 }),
-    body('smtpSecure').optional().isBoolean(),
-    body('smtpUser').optional().trim(),
-    body('smtpPass').optional(),
-    body('smtpFromEmail').optional().trim()
+    body('to').isEmail().withMessage('A valid test recipient email is required')
   ],
   async (req, res) => {
     try {
@@ -2086,16 +2081,7 @@ router.post('/mail-settings/test',
         });
       }
 
-      const { smtpHost, smtpPort, smtpSecure, smtpUser, smtpPass, smtpFromEmail } = req.body;
-      
-      const result = await testMailSettings({
-        smtpHost,
-        smtpPort: smtpPort ? Number(smtpPort) : undefined,
-        smtpSecure,
-        smtpUser,
-        smtpPass,
-        smtpFromEmail
-      });
+      const result = await testMailSettings({ to: req.body.to });
 
       res.json(result);
     } catch (error) {
