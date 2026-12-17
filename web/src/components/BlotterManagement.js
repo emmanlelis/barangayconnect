@@ -2229,6 +2229,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
         {filteredBlotters.length > 0 ? (
           <Table
+            key={filterType}
             columns={columns}
             dataSource={filteredBlotters.map((item, index) => ({ ...item, key: index }))}
             loading={loading}

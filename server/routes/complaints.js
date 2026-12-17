@@ -10,6 +10,7 @@ const {
 } = require('../services/notificationService');
 
 const router = express.Router();
+const complaintCategoryValues = Complaint.schema.path('category').enumValues;
 
 // @desc    Submit a new complaint
 // @route   POST /api/complaints
@@ -17,21 +18,7 @@ const router = express.Router();
 router.post('/', optionalAuth, [
   body('title').notEmpty().withMessage('Complaint title is required'),
   body('description').notEmpty().withMessage('Description is required'),
-  body('category').isIn([
-    'Infrastructure',
-    'Service Quality',
-    'Safety',
-    'Environmental',
-    'Environmental Issues',
-    'Health',
-    'Health Services',
-    'Education',
-    'Public Safety',
-    'Traffic Management',
-    'Waste Management',
-    'Noise Pollution',
-    'Others'
-  ]).withMessage('Invalid category'),
+  body('category').isIn(complaintCategoryValues).withMessage('Invalid category'),
   body('priority').isIn(['Low', 'Medium', 'High', 'Urgent']).withMessage('Invalid priority'),
   body('location').notEmpty().withMessage('Location is required'),
   body('isAnonymous').exists().withMessage('isAnonymous is required').toBoolean().isBoolean().withMessage('isAnonymous must be boolean')
