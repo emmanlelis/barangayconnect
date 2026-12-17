@@ -149,6 +149,9 @@ router.post('/', optionalAuth, [
         priority: priority || 'Medium',
         sourceComplaint: complaint._id,
         isForKpMediation: isForKpMediation === true || isForKpMediation === 'true',
+        filingPurposeRecorded: typeof isForKpMediation === 'boolean'
+          || isForKpMediation === 'true'
+          || isForKpMediation === 'false',
         earliestMediationDate: earliestMediationDate || null,
         attachments: Array.isArray(attachments) ? attachments : [],
         evidenceIdUrl: evidenceIdUrl || '',

@@ -32,6 +32,10 @@ import {
     isPangkatReferralDue
 } from '../utils/mediationCounters';
 import {
+  hasRecordedFilingPurpose,
+  isKpMediationBlotter as isKpMediationRecord
+} from '../utils/blotterFilingPurpose';
+import {
   getBlotterGeneratedDocuments,
   getBlotterSentDocuments,
   getSentDocumentRecipientTypes
@@ -1040,8 +1044,10 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const isNewAppSubmission = filterType === 'new' || selectedBlotter?.status === 'new';
   const isInitialScheduleUpdate = isNewAppSubmission;
   const isOngoingSection = filterType === 'ongoing';
-  const isKpMediationBlotter = selectedBlotter?.isForKpMediation === true
-    || selectedBlotter?.sourceComplaint?.isForKpMediation === true;
+  const isKpMediationBlotter = isKpMediationRecord(selectedBlotter);
+  const isLegacyAppFilingPurposeUnknown = isInitialScheduleUpdate
+    && Boolean(selectedBlotter?.sourceComplaint)
+    && !hasRecordedFilingPurpose(selectedBlotter);
   const isCertificateDocument = resolutionStatus === 'certificate-action'
     && selectedBlotter?.status === 'lupon';
   const isOngoingRecordVisitUpdate = isOngoingSection
@@ -1693,6 +1699,9 @@ const BlotterManagement = ({ filterType = 'all' }) => {
             }
           : undefined
       };
+      if (isLegacyAppFilingPurposeUnknown) {
+        updateData.isForKpMediation = resolutionStatus === 'ongoing';
+      }
 
       if (subpoenaSubject.trim() && subpoenaBody.trim()) {
         updateData.subpoenaEnabled = true;
@@ -2279,6 +2288,15 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
             <Form layout="vertical">
               <Form.Item label={<Text strong>{isInitialScheduleUpdate ? 'Select Action' : 'Is the issue resolved?'}</Text>} required>
+                {isLegacyAppFilingPurposeUnknown && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="Filing purpose was not recorded for this older app blotter."
+                    description="Choose the action that matches the submitted application. Your selection will be saved for future updates."
+                    style={{ marginBottom: 12 }}
+                  />
+                )}
                 <Radio.Group 
                   value={resolutionStatus} 
                   disabled={blotterUpdatedForSummonEmail}
@@ -2291,9 +2309,20 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                   style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
                 >
                   {isInitialScheduleUpdate ? (
-                    <Radio value={isKpMediationBlotter ? 'ongoing' : 'ongoing-no-mediation'}>
-                      <Text>{isKpMediationBlotter ? 'Schedule Mediation' : 'Schedule a Visit'}</Text>
-                    </Radio>
+                    isLegacyAppFilingPurposeUnknown ? (
+                      <>
+                        <Radio value="ongoing">
+                          <Text>Schedule Mediation</Text>
+                        </Radio>
+                        <Radio value="ongoing-no-mediation">
+                          <Text>Schedule a Visit</Text>
+                        </Radio>
+                      </>
+                    ) : (
+                      <Radio value={isKpMediationBlotter ? 'ongoing' : 'ongoing-no-mediation'}>
+                        <Text>{isKpMediationBlotter ? 'Schedule Mediation' : 'Schedule a Visit'}</Text>
+                      </Radio>
+                    )
                   ) : isOngoingSection && isKpMediationBlotter ? (
                     <>
                       <Radio value="resolved">
@@ -3149,20 +3178,22 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                   </Card>
                 </Col>
               ) : null}
-              {viewBlotter.isForKpMediation !== undefined || viewBlotter.sourceComplaint?.isForKpMediation !== undefined ? (
+              {viewBlotter.sourceComplaint || hasRecordedFilingPurpose(viewBlotter) ? (
                 <Col span={12}>
                   <Card size="small">
                     <Text strong>Filing Purpose</Text>
                     <br />
                     <Text>
-                      {viewBlotter.isForKpMediation || viewBlotter.sourceComplaint?.isForKpMediation
-                        ? 'KP Mediation / Conciliation'
-                        : 'Record Purposes Only'}
+                      {hasRecordedFilingPurpose(viewBlotter)
+                        ? isKpMediationRecord(viewBlotter)
+                          ? 'KP Mediation / Conciliation'
+                          : 'Record Purposes Only'
+                        : 'Not recorded; confirm the correct action in Update'}
                     </Text>
                   </Card>
                 </Col>
               ) : null}
-              {(viewBlotter.isForKpMediation || viewBlotter.sourceComplaint?.isForKpMediation)
+              {isKpMediationRecord(viewBlotter)
                 && (viewBlotter.earliestMediationDate || viewBlotter.sourceComplaint?.earliestMediationDate) ? (
                 <Col span={12}>
                   <Card size="small">

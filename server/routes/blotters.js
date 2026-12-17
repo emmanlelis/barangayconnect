@@ -26,6 +26,7 @@ const {
   resolveFirstMediationScheduledDate
 } = require('../utils/mediationSchedule');
 const { appendBlotterNote } = require('../utils/blotterNotes');
+const { isLegacyFilingPurposeCorrection } = require('../utils/blotterFilingPurpose');
 const {
   resolveDocumentRecipients,
   resolveCertificateRecipients,
@@ -400,6 +401,7 @@ router.put('/:id', protectAdmin, async (req, res) => {
       respondent,
       description,
       status,
+      isForKpMediation,
       mediationCount,
       documentation,
       mediationDate,
@@ -454,6 +456,12 @@ router.put('/:id', protectAdmin, async (req, res) => {
         message: 'Defendant account status must be a boolean'
       });
     }
+    if (isForKpMediation !== undefined && typeof isForKpMediation !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        message: 'Filing purpose must be a boolean'
+      });
+    }
     const validDefendantAccountResolutions = [
       'no-matching-account',
       'complainant-supplied-info'
@@ -479,17 +487,36 @@ router.put('/:id', protectAdmin, async (req, res) => {
       });
     }
 
+    const correctLegacyFilingPurpose = isLegacyFilingPurposeCorrection({
+      blotter,
+      status,
+      requestedPurpose: isForKpMediation
+    });
+    if (isForKpMediation !== undefined && !correctLegacyFilingPurpose) {
+      return res.status(400).json({
+        success: false,
+        message: 'Filing purpose can only be corrected for a new app blotter when it matches the selected action.'
+      });
+    }
+
+    const effectiveFilingPurpose = correctLegacyFilingPurpose
+      ? isForKpMediation
+      : blotter.isForKpMediation;
     if (
       blotter.status === 'new'
-      && ((blotter.isForKpMediation && status === 'ongoing-no-mediation')
-        || (!blotter.isForKpMediation && status === 'ongoing'))
+      && ((effectiveFilingPurpose && status === 'ongoing-no-mediation')
+        || (!effectiveFilingPurpose && status === 'ongoing'))
     ) {
       return res.status(400).json({
         success: false,
-        message: blotter.isForKpMediation
+        message: effectiveFilingPurpose
           ? 'This blotter must be scheduled for mediation.'
           : 'This blotter must be scheduled for a visit.'
       });
+    }
+    if (correctLegacyFilingPurpose) {
+      blotter.isForKpMediation = isForKpMediation;
+      blotter.filingPurposeRecorded = true;
     }
 
     let selectedDefendant = null;

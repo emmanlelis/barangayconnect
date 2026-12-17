@@ -130,6 +130,7 @@ describe('mobile complaint submission persistence', () => {
       subCategory: 'Land / Boundary Dispute',
       incidentDate: '2026-12-01',
       isForKpMediation: true,
+      filingPurposeRecorded: true,
       earliestMediationDate: '2026-12-20'
     }));
   });
@@ -160,6 +161,7 @@ describe('mobile complaint submission persistence', () => {
     }));
     expect(Blotter.create).toHaveBeenCalledWith(expect.objectContaining({
       isForKpMediation: false,
+      filingPurposeRecorded: true,
       earliestMediationDate: null
     }));
   });

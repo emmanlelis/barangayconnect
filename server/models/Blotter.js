@@ -45,6 +45,10 @@ const blotterSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  filingPurposeRecorded: {
+    type: Boolean,
+    default: false
+  },
   earliestMediationDate: {
     type: Date,
     default: null
