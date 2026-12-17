@@ -162,7 +162,8 @@ const buildRegistrationUserPayload = (payload = {}) => ({
   phoneNumber: normalizePhoneNumber(payload.phoneNumber) || payload.phoneNumber,
   authenticatorSecret: payload.authenticatorSecret || null,
   address: payload.address,
-  profilePicture: payload.profilePicture || null
+  profilePicture: payload.profilePicture || null,
+  idDocumentUrl: payload.idDocumentUrl || null
 });
 
 const isExistingEmail = async (email) => {
