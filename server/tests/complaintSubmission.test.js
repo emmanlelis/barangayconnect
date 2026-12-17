@@ -94,8 +94,10 @@ describe('mobile complaint submission persistence', () => {
         title: 'Boundary dispute',
         description: 'A report from the mobile app.',
         category: 'Civil & Financial Disputes (Subject to KP Mediation)',
+        subCategory: 'Land / Boundary Dispute',
         priority: 'Medium',
         location: 'Barangay Hall',
+        incidentDate: '2026-12-01',
         isForKpMediation: true,
         earliestMediationDate: '2026-12-20',
         isAnonymous: false,
@@ -113,6 +115,8 @@ describe('mobile complaint submission persistence', () => {
       evidenceIdUrl: 'https://media.example/id.jpg',
       eSignature: 'data:image/png;base64,signature',
       certificationAcknowledged: true,
+      subCategory: 'Land / Boundary Dispute',
+      incidentDate: '2026-12-01',
       isForKpMediation: true,
       earliestMediationDate: '2026-12-20'
     }));
@@ -121,6 +125,10 @@ describe('mobile complaint submission persistence', () => {
       evidenceIdUrl: 'https://media.example/id.jpg',
       eSignature: 'data:image/png;base64,signature',
       certificationAcknowledged: true,
+      title: 'Boundary dispute',
+      category: 'Civil & Financial Disputes (Subject to KP Mediation)',
+      subCategory: 'Land / Boundary Dispute',
+      incidentDate: '2026-12-01',
       isForKpMediation: true,
       earliestMediationDate: '2026-12-20'
     }));

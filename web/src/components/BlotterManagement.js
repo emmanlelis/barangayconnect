@@ -3001,7 +3001,13 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 <Card size="small">
                   <Text strong>Blotter Title</Text>
                   <br />
-                  <Text>{viewBlotter.title || viewBlotter.caseTitle || viewBlotter.blotterTitle || 'N/A'}</Text>
+                  <Text>
+                    {viewBlotter.title
+                      || viewBlotter.sourceComplaint?.title
+                      || viewBlotter.caseTitle
+                      || viewBlotter.blotterTitle
+                      || 'N/A'}
+                  </Text>
                 </Card>
               </Col>
             </Row>
@@ -3120,42 +3126,51 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 <Card size="small">
                   <Text strong>Category</Text>
                   <br />
-                  <Text>{viewBlotter.category || 'N/A'}</Text>
+                  <Text>{viewBlotter.category || viewBlotter.sourceComplaint?.category || 'N/A'}</Text>
                 </Card>
               </Col>
-              {viewBlotter.subCategory ? (
+              {viewBlotter.subCategory || viewBlotter.sourceComplaint?.subCategory ? (
                 <Col span={24}>
                   <Card size="small">
                     <Text strong>Subcategory</Text>
                     <br />
-                    <Text>{viewBlotter.subCategory}</Text>
+                    <Text>{viewBlotter.subCategory || viewBlotter.sourceComplaint?.subCategory}</Text>
                   </Card>
                 </Col>
               ) : null}
-              {viewBlotter.incidentDate ? (
+              {viewBlotter.incidentDate || viewBlotter.sourceComplaint?.incidentDate ? (
                 <Col span={12}>
                   <Card size="small">
                     <Text strong>Incident Date</Text>
                     <br />
-                    <Text>{moment(viewBlotter.incidentDate).format('MMMM DD, YYYY')}</Text>
+                    <Text>
+                      {moment(viewBlotter.incidentDate || viewBlotter.sourceComplaint?.incidentDate).format('MMMM DD, YYYY')}
+                    </Text>
                   </Card>
                 </Col>
               ) : null}
-              {viewBlotter.isForKpMediation !== undefined ? (
+              {viewBlotter.isForKpMediation !== undefined || viewBlotter.sourceComplaint?.isForKpMediation !== undefined ? (
                 <Col span={12}>
                   <Card size="small">
                     <Text strong>Filing Purpose</Text>
                     <br />
-                    <Text>{viewBlotter.isForKpMediation ? 'KP Mediation / Conciliation' : 'Record Purposes Only'}</Text>
+                    <Text>
+                      {viewBlotter.isForKpMediation || viewBlotter.sourceComplaint?.isForKpMediation
+                        ? 'KP Mediation / Conciliation'
+                        : 'Record Purposes Only'}
+                    </Text>
                   </Card>
                 </Col>
               ) : null}
-              {viewBlotter.isForKpMediation && viewBlotter.earliestMediationDate ? (
+              {(viewBlotter.isForKpMediation || viewBlotter.sourceComplaint?.isForKpMediation)
+                && (viewBlotter.earliestMediationDate || viewBlotter.sourceComplaint?.earliestMediationDate) ? (
                 <Col span={12}>
                   <Card size="small">
                     <Text strong>Earliest Mediation Availability</Text>
                     <br />
-                    <Text>{moment(viewBlotter.earliestMediationDate).format('MMMM DD, YYYY')}</Text>
+                    <Text>
+                      {moment(viewBlotter.earliestMediationDate || viewBlotter.sourceComplaint?.earliestMediationDate).format('MMMM DD, YYYY')}
+                    </Text>
                   </Card>
                 </Col>
               ) : null}
