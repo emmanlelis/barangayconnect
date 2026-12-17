@@ -1544,7 +1544,12 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       loadBlotters();
     } catch (error) {
       console.error('Generated document email error:', error);
-      message.error(error.response?.data?.message || error.message || 'Failed to send generated document email');
+      message.error(
+        error.response?.data?.error
+          || error.response?.data?.message
+          || error.message
+          || 'Failed to send generated document email'
+      );
     } finally {
       setSendDocumentLoading(false);
     }

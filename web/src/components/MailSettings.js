@@ -80,9 +80,12 @@ const MailSettings = () => {
         message.error(response.data.message || 'Failed to send test email');
       }
     } catch (error) {
-      const errorMsg = error.response?.data?.message || error.message || 'Failed to test mail settings';
+      const errorMsg = error.response?.data?.error
+        || error.response?.data?.message
+        || error.message
+        || 'Failed to test mail settings';
       setTestResult({ success: false, message: errorMsg });
-      message.error('Failed to test mail settings');
+      message.error(errorMsg);
       console.error('Error testing mail settings:', error);
     } finally {
       setTesting(false);
@@ -117,6 +120,16 @@ const MailSettings = () => {
               ? 'Email is sent through Resend over HTTPS. SMTP settings below are not used.'
               : 'Set EMAIL_PROVIDER=resend, RESEND_API_KEY, and RESEND_FROM_EMAIL in the Render backend environment. The sender address must be verified with Resend.'}
             type={settings.configured ? 'success' : 'error'}
+            showIcon
+            style={{ marginBottom: '24px' }}
+          />
+        ) : settings?.provider === 'gmail_api' ? (
+          <Alert
+            message={settings.configured ? 'Gmail API Credentials Present' : 'Gmail API Not Configured'}
+            description={settings.configured
+              ? 'Email is sent through the Gmail API over HTTPS. This confirms only that the required environment variables are present; use Send Test Email to verify the OAuth authorization.'
+              : 'Set EMAIL_PROVIDER=gmail_api, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, and GOOGLE_SENDER_EMAIL in the backend environment. The sender email must match the authorized Gmail mailbox.'}
+            type={settings.configured ? 'info' : 'error'}
             showIcon
             style={{ marginBottom: '24px' }}
           />
@@ -171,7 +184,7 @@ const MailSettings = () => {
             isActive: true
           }}
         >
-          {settings?.provider !== 'resend' && (
+          {settings?.provider === 'smtp' && (
             <>
               <Divider orientation="left">SMTP Configuration</Divider>
 
@@ -266,7 +279,7 @@ const MailSettings = () => {
 
           <Form.Item>
             <Space>
-              {settings?.provider !== 'resend' && (
+              {settings?.provider === 'smtp' && (
                 <Button
                   type="primary"
                   htmlType="submit"

@@ -1,4 +1,5 @@
 const nodemailer = require('nodemailer');
+const crypto = require('crypto');
 const MailSettings = require('../models/MailSettings');
 
 const SETTINGS_KEY = 'default';
@@ -107,6 +108,13 @@ const normalizeRecipients = (value) => {
     .filter(Boolean);
 };
 
+const getGmailApiSettings = () => ({
+  clientId: process.env.GOOGLE_CLIENT_ID || '',
+  clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+  refreshToken: process.env.GOOGLE_REFRESH_TOKEN || '',
+  senderEmail: process.env.GOOGLE_SENDER_EMAIL || ''
+});
+
 const sendResendEmail = async (message) => {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESEND_FROM_EMAIL;
@@ -159,10 +167,140 @@ const sendResendEmail = async (message) => {
   };
 };
 
+const safeHeaderValue = (value) => String(value || '').replace(/[\r\n]+/g, ' ').trim();
+
+const encodeMimeHeader = (value) => {
+  const safeValue = safeHeaderValue(value);
+  return /[^\x20-\x7E]/.test(safeValue)
+    ? `=?UTF-8?B?${Buffer.from(safeValue, 'utf8').toString('base64')}?=`
+    : safeValue;
+};
+
+const encodeMimeBody = (value) => {
+  const encoded = Buffer.from(String(value || ''), 'utf8').toString('base64');
+  return encoded.match(/.{1,76}/g)?.join('\r\n') || '';
+};
+
+const encodeBase64Url = (value) => value
+  .replace(/\+/g, '-')
+  .replace(/\//g, '_')
+  .replace(/=+$/g, '');
+
+const createGmailRawMessage = (message, senderEmail) => {
+  const to = normalizeRecipients(message.to);
+  const cc = normalizeRecipients(message.cc);
+  const bcc = normalizeRecipients(message.bcc);
+  if (to.length + cc.length + bcc.length === 0) {
+    throw new Error('At least one recipient is required to send an email.');
+  }
+
+  const text = message.text == null ? '' : String(message.text);
+  const html = message.html == null ? '' : String(message.html);
+  let contentType;
+  let body;
+
+  if (text && html) {
+    const boundary = `barangayconnect_${crypto.randomBytes(12).toString('hex')}`;
+    contentType = `multipart/alternative; boundary="${boundary}"`;
+    body = [
+      `--${boundary}\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodeMimeBody(text)}`,
+      `--${boundary}\r\nContent-Type: text/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${encodeMimeBody(html)}`,
+      `--${boundary}--`
+    ].join('\r\n');
+  } else {
+    contentType = `${html ? 'text/html' : 'text/plain'}; charset="UTF-8"`;
+    body = `Content-Transfer-Encoding: base64\r\n\r\n${encodeMimeBody(html || text)}`;
+  }
+
+  const headers = [
+    `From: ${safeHeaderValue(senderEmail)}`,
+    ...(to.length > 0 ? [`To: ${to.map(safeHeaderValue).join(', ')}`] : []),
+    ...(cc.length > 0 ? [`Cc: ${cc.map(safeHeaderValue).join(', ')}`] : []),
+    ...(bcc.length > 0 ? [`Bcc: ${bcc.map(safeHeaderValue).join(', ')}`] : []),
+    `Subject: ${encodeMimeHeader(message.subject)}`,
+    'MIME-Version: 1.0',
+    `Content-Type: ${contentType}`
+  ];
+
+  return encodeBase64Url(Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}`, 'utf8').toString('base64'));
+};
+
+const getProviderErrorDetail = (responseData, fallback) => (
+  typeof responseData?.error_description === 'string'
+    ? responseData.error_description
+    : typeof responseData?.error?.message === 'string'
+      ? responseData.error.message
+      : typeof responseData?.error === 'string'
+        ? responseData.error
+        : typeof responseData?.message === 'string'
+          ? responseData.message
+          : fallback
+);
+
+const sendGmailApiEmail = async (message) => {
+  const { clientId, clientSecret, refreshToken, senderEmail } = getGmailApiSettings();
+  if (!clientId || !clientSecret || !refreshToken || !senderEmail) {
+    throw new Error(
+      'Gmail API requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, and GOOGLE_SENDER_EMAIL in the server environment.'
+    );
+  }
+
+  const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token'
+    }),
+    signal: AbortSignal.timeout(15000)
+  });
+  const tokenData = await tokenResponse.json().catch(() => null);
+  if (!tokenResponse.ok || typeof tokenData?.access_token !== 'string') {
+    throw new Error(
+      `Google OAuth token request failed (${tokenResponse.status}): ${getProviderErrorDetail(tokenData, 'Google did not issue an access token.')}`
+    );
+  }
+
+  const gmailResponse = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${tokenData.access_token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ raw: createGmailRawMessage(message, senderEmail) }),
+    signal: AbortSignal.timeout(30000)
+  });
+  const gmailData = await gmailResponse.json().catch(() => null);
+  if (!gmailResponse.ok) {
+    throw new Error(
+      `Gmail API request failed (${gmailResponse.status}): ${getProviderErrorDetail(gmailData, 'Google rejected the email request.')}`
+    );
+  }
+  if (!gmailData?.id) {
+    throw new Error('Gmail API did not return a message ID.');
+  }
+
+  return {
+    messageId: gmailData.id,
+    accepted: [
+      ...normalizeRecipients(message.to),
+      ...normalizeRecipients(message.cc),
+      ...normalizeRecipients(message.bcc)
+    ],
+    rejected: [],
+    response: `Gmail API accepted email ${gmailData.id}`
+  };
+};
+
 const getMailTransport = async () => {
   const provider = getMailProvider();
   if (provider === 'resend') {
     return { sendMail: sendResendEmail };
+  }
+  if (provider === 'gmail_api') {
+    return { sendMail: sendGmailApiEmail };
   }
   if (provider !== 'smtp') {
     throw new Error(`Unsupported email provider: ${provider}`);
@@ -197,6 +335,32 @@ const getMailSettingsResponse = async () => {
       source: 'env',
       hasPassword: false,
       hasApiKey,
+      updatedAt: null,
+      createdAt: null
+    };
+  }
+  if (provider === 'gmail_api') {
+    const gmailSettings = getGmailApiSettings();
+    const configured = !!(
+      gmailSettings.clientId
+      && gmailSettings.clientSecret
+      && gmailSettings.refreshToken
+      && gmailSettings.senderEmail
+    );
+    return {
+      key: SETTINGS_KEY,
+      provider,
+      smtpHost: '',
+      smtpPort: null,
+      smtpSecure: false,
+      smtpUser: '',
+      smtpFromEmail: gmailSettings.senderEmail,
+      isActive: configured,
+      configured,
+      source: 'env',
+      hasPassword: false,
+      hasApiKey: false,
+      hasGoogleCredentials: configured,
       updatedAt: null,
       createdAt: null
     };
@@ -264,13 +428,17 @@ const testMailSettings = async ({ to }) => {
 
   const settings = await getMailSettingsResponse();
   if (!settings.configured) {
-    const providerName = settings.provider === 'resend' ? 'Resend API' : 'SMTP';
+    const providerName = {
+      resend: 'Resend API',
+      gmail_api: 'Gmail API',
+      smtp: 'SMTP'
+    }[settings.provider] || 'Mail provider';
     return { success: false, message: `${providerName} is not configured.` };
   }
 
   const transport = await getMailTransport();
   if (!transport) {
-    return { success: false, message: 'SMTP is not configured' };
+    return { success: false, message: `${settings.provider === 'smtp' ? 'SMTP' : 'Mail provider'} is not configured.` };
   }
 
   await transport.sendMail({
