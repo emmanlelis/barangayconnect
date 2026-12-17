@@ -1,6 +1,6 @@
 const express = require('express');
 const { protectUser, protectAdmin } = require('../middleware/auth');
-const { uploadSingle, uploadPublicId, uploadMultiple, uploadAttachmentAny, extractImageInfo, extractUploadInfo, handleUploadError, deleteImage } = require('../middleware/upload');
+const { uploadSingle, uploadPublicId, uploadMultiple, uploadAttachmentAny, uploadComplaintEvidence, extractImageInfo, extractUploadInfo, handleUploadError, handleComplaintEvidenceUploadError, deleteImage } = require('../middleware/upload');
 
 const router = express.Router();
 
@@ -193,6 +193,37 @@ router.post('/complaint', protectUser, uploadMultiple, handleUploadError, async 
     res.status(500).json({
       success: false,
       message: 'Server error while uploading complaint images'
+    });
+  }
+});
+
+// @desc    Upload photos and videos for a mobile blotter submission
+// @route   POST /api/upload/complaint-evidence
+// @access  Private (User)
+router.post('/complaint-evidence', protectUser, uploadComplaintEvidence, handleComplaintEvidenceUploadError, async (req, res) => {
+  try {
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'No evidence files uploaded'
+      });
+    }
+
+    const attachments = req.files.map(file => extractUploadInfo(file));
+
+    res.status(201).json({
+      success: true,
+      message: `${attachments.length} evidence files uploaded successfully`,
+      data: {
+        attachments,
+        count: attachments.length
+      }
+    });
+  } catch (error) {
+    console.error('Complaint evidence upload error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while uploading blotter evidence'
     });
   }
 });

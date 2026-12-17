@@ -21,7 +21,8 @@ import { complaintAPI, uploadAPI } from '../services/api';
 
 const CERTIFICATION_TEXT = 'I hereby certify and acknowledge that all information stated is true, complete, and correct to the best of my personal knowledge and belief. I understand that any false, malicious, or fabricated statement made herein may subject me to appropriate legal action under applicable Philippine laws, and I authorize Barangay VII, Mercedes to record and process these details strictly for official Katarungang Pambarangay / peace and order documentation in accordance with the Data Privacy Act of 2012 (RA 10173).';
 const MAX_EVIDENCE_FILES = 5;
-const MAX_EVIDENCE_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_EVIDENCE_IMAGE_FILE_SIZE = 50 * 1024 * 1024;
+const MAX_EVIDENCE_VIDEO_FILE_SIZE = 500 * 1024 * 1024;
 const STEP_TITLES = ['Blotter details', 'Evidence', 'Review', 'Confirmation'];
 
 const SignaturePad = ({ onChange }) => {
@@ -345,21 +346,33 @@ const BlotterScreen = ({ navigation }) => {
       }
 
       const selectedAssets = (response.assets || []).filter((asset) => asset.uri);
-      const oversizedAssets = selectedAssets.filter((asset) => (asset.fileSize || 0) > MAX_EVIDENCE_FILE_SIZE);
-      const newEvidence = selectedAssets
-        .filter((asset) => (asset.fileSize || 0) <= MAX_EVIDENCE_FILE_SIZE)
-        .map((asset) => {
-          const type = asset.type || (asset.fileName?.match(/\.(mp4|mov|avi|mkv|webm|m4v)$/i) ? 'video/mp4' : 'image/jpeg');
-          return {
-            uri: asset.uri,
-            name: asset.fileName || `evidence_${Date.now()}`,
-            type,
-            mediaType: type.startsWith('video/') ? 'video' : 'image',
-          };
-        });
+      const oversizedVideos = [];
+      const oversizedImages = [];
+      const newEvidence = [];
 
-      if (oversizedAssets.length) {
-        Alert.alert('File too large', 'Each photo or video must be 50 MB or smaller.');
+      selectedAssets.forEach((asset) => {
+        const type = asset.type || (asset.fileName?.match(/\.(mp4|mov|avi|mkv|webm|m4v)$/i) ? 'video/mp4' : 'image/jpeg');
+        const isVideo = type.startsWith('video/');
+        const maxFileSize = isVideo ? MAX_EVIDENCE_VIDEO_FILE_SIZE : MAX_EVIDENCE_IMAGE_FILE_SIZE;
+
+        if ((asset.fileSize || 0) > maxFileSize) {
+          (isVideo ? oversizedVideos : oversizedImages).push(asset);
+          return;
+        }
+
+        newEvidence.push({
+          uri: asset.uri,
+          name: asset.fileName || `evidence_${Date.now()}`,
+          type,
+          mediaType: isVideo ? 'video' : 'image',
+        });
+      });
+
+      if (oversizedVideos.length || oversizedImages.length) {
+        const warnings = [];
+        if (oversizedVideos.length) warnings.push('Videos must be 500 MB or smaller (about 1 minute).');
+        if (oversizedImages.length) warnings.push('Photos must be 50 MB or smaller.');
+        Alert.alert('File too large', warnings.join('\n'));
       }
 
       if (newEvidence.length) {
@@ -814,7 +827,7 @@ const BlotterScreen = ({ navigation }) => {
 
           {currentStep === 1 && (
             <>
-              <Text style={styles.evidenceHint}>Attach up to five photos or videos as evidence. Each file must be 50 MB or smaller. This step is optional.</Text>
+              <Text style={styles.evidenceHint}>Attach up to five photos or videos as evidence. Photos must be 50 MB or smaller; videos must be 500 MB or smaller (about 1 minute). This step is optional.</Text>
               <TouchableOpacity style={styles.uploadButton} onPress={selectEvidence}>
                 <Text style={styles.uploadButtonText}>Add Photos or Videos</Text>
               </TouchableOpacity>

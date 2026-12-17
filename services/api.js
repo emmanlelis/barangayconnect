@@ -353,6 +353,7 @@ export const uploadAPI = {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
+        timeout: 15 * 60 * 1000,
       });
       return response.data;
     } catch (error) {

@@ -2,6 +2,9 @@ const multer = require('multer');
 const cloudinary = require('cloudinary').v2;
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
 
+const MAX_COMPLAINT_EVIDENCE_IMAGE_SIZE = 50 * 1024 * 1024;
+const MAX_COMPLAINT_EVIDENCE_VIDEO_SIZE = 500 * 1024 * 1024;
+
 // Configure Cloudinary
 cloudinary.config({
   cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
@@ -92,6 +95,81 @@ const uploadAttachment = multer({
   }
 });
 
+const complaintEvidenceStorage = {
+  _handleFile: (req, file, callback) => {
+    const resourceType = file.mimetype.startsWith('video/') ? 'video' : 'image';
+    const maxFileSize = resourceType === 'video'
+      ? MAX_COMPLAINT_EVIDENCE_VIDEO_SIZE
+      : MAX_COMPLAINT_EVIDENCE_IMAGE_SIZE;
+    const timestamp = Date.now();
+    const randomString = Math.random().toString(36).substring(2, 15);
+    const publicId = `${timestamp}_${randomString}`;
+    const uploadOptions = {
+      folder: 'barangay-connect/attachments',
+      public_id: publicId,
+      resource_type: resourceType,
+      allowed_formats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v']
+    };
+    let completed = false;
+    let receivedBytes = 0;
+    const completeUpload = (error, result) => {
+      if (completed || (!error && result?.done === false)) return;
+      completed = true;
+
+      if (error) {
+        callback(error);
+      } else if (!result) {
+        callback(new Error('Cloudinary returned no upload result'));
+      } else {
+        callback(null, {
+          ...result,
+          path: result.secure_url,
+          filename: result.public_id,
+          originalname: file.originalname,
+          mimetype: file.mimetype,
+          size: result.bytes,
+          resource_type: result.resource_type || resourceType
+        });
+      }
+    };
+    const cloudinaryStream = resourceType === 'video'
+      ? cloudinary.uploader.upload_chunked_stream(
+        { ...uploadOptions, chunk_size: 20 * 1024 * 1024 },
+        completeUpload
+      )
+      : cloudinary.uploader.upload_stream(uploadOptions, completeUpload);
+
+    file.stream.on('data', (chunk) => {
+      receivedBytes += chunk.length;
+      if (receivedBytes > maxFileSize && !completed) {
+        const error = new multer.MulterError('LIMIT_FILE_SIZE', file.fieldname);
+        error.evidenceMediaType = resourceType;
+        completeUpload(error);
+        cloudinaryStream.destroy();
+      }
+    });
+    file.stream.on('error', completeUpload);
+    cloudinaryStream.on('error', completeUpload);
+    file.stream.pipe(cloudinaryStream);
+  },
+  _removeFile: (req, file, callback) => {
+    cloudinary.uploader.destroy(
+      file.public_id,
+      { resource_type: file.resource_type || 'image' },
+      callback
+    );
+  }
+};
+
+const uploadComplaintEvidence = multer({
+  storage: complaintEvidenceStorage,
+  fileFilter: mediaFileFilter,
+  limits: {
+    fileSize: MAX_COMPLAINT_EVIDENCE_VIDEO_SIZE,
+    files: 5
+  }
+});
+
 // Single file upload middleware
 exports.uploadSingle = upload.single('image');
 exports.uploadPublicId = uploadPublicId.single('image');
@@ -102,6 +180,7 @@ exports.uploadMultiple = upload.array('images', 5);
 // Single media attachment upload middleware
 exports.uploadAttachmentSingle = uploadAttachment.single('attachment');
 exports.uploadAttachmentAny = uploadAttachment.any();
+exports.uploadComplaintEvidence = uploadComplaintEvidence.array('attachments', 5);
 
 // Helper function to extract image info from Cloudinary response
 exports.extractImageInfo = (file) => {
@@ -194,4 +273,25 @@ exports.handleUploadError = (err, req, res, next) => {
   }
 
   next(err);
+};
+
+exports.handleComplaintEvidenceUploadError = (err, req, res, next) => {
+  if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(400).json({
+      success: false,
+      message: err.evidenceMediaType === 'image'
+        ? 'Photos must be 50 MB or smaller.'
+        : 'Videos must be 500 MB or smaller.'
+    });
+  }
+
+  if (err instanceof multer.MulterError || err.message === 'Only image or video files are allowed') {
+    return exports.handleUploadError(err, req, res, next);
+  }
+
+  console.error('Complaint evidence Cloudinary upload error:', err);
+  return res.status(502).json({
+    success: false,
+    message: 'Evidence upload failed. Please retry with a supported file under 500 MB.'
+  });
 };
