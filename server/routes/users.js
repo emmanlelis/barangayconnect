@@ -8,6 +8,7 @@ const {
   getAccountUpdateNotification
 } = require('../services/notificationService');
 const { buildAccountChangeLog } = require('../utils/accountChange');
+const { buildManualBlotterFilter } = require('../utils/manualBlotterFilter');
 
 const router = express.Router();
 
@@ -229,7 +230,7 @@ router.get('/stats', async (req, res) => {
       Complaint.countDocuments({ user: userId, status: { $in: ['Closed', 'Rejected'] } }),
       Notification.countDocuments({ recipient: userId, isRead: false }),
       Blotter.countDocuments({ isDeleted: false, defendantUser: userId }),
-      Blotter.countDocuments({ isDeleted: false, complainantUser: userId }),
+      Blotter.countDocuments(buildManualBlotterFilter(userId)),
       Blotter.countDocuments({ isDeleted: false, defendantUser: userId, status: 'lupon' }),
       Blotter.countDocuments({ isDeleted: false, complainantUser: userId, status: { $in: ['new'] } }),
       Blotter.countDocuments({ isDeleted: false, complainantUser: userId, status: { $in: ['ongoing', 'ongoing-no-mediation', 'ongoing-2nd', 'ongoing-3rd', 'lupon'] } }),

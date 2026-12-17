@@ -8,6 +8,7 @@ const {
   getSubmissionNotification,
   getStatusNotification
 } = require('../services/notificationService');
+const { buildManualBlotterFilter } = require('../utils/manualBlotterFilter');
 
 const router = express.Router();
 const complaintCategoryValues = Complaint.schema.path('category').enumValues;
@@ -33,7 +34,25 @@ router.post('/', optionalAuth, [
       });
     }
 
-    const { title, description, category, priority, location, coordinates, isAnonymous, anonymousContact, images, isFilingComplaintAgainstSomeone, respondentName, respondentRelationship, respondentAddress } = req.body;
+    const {
+      title,
+      description,
+      category,
+      priority,
+      location,
+      coordinates,
+      isAnonymous,
+      anonymousContact,
+      images,
+      attachments,
+      evidenceIdUrl,
+      eSignature,
+      certificationAcknowledged,
+      isFilingComplaintAgainstSomeone,
+      respondentName,
+      respondentRelationship,
+      respondentAddress
+    } = req.body;
 
     if (req.user && (!req.user.isVerified || req.user.verificationStatus !== 'verified')) {
       return res.status(403).json({
@@ -54,7 +73,11 @@ router.post('/', optionalAuth, [
       respondentName: respondentName || '',
       respondentRelationship: respondentRelationship || '',
       respondentAddress: respondentAddress || '',
-      images: images || []
+      images: images || [],
+      attachments: Array.isArray(attachments) ? attachments : [],
+      evidenceIdUrl: evidenceIdUrl || '',
+      eSignature: eSignature || '',
+      certificationAcknowledged: certificationAcknowledged === true || certificationAcknowledged === 'true'
     };
 
     let createdBlotter = null;
@@ -113,6 +136,10 @@ router.post('/', optionalAuth, [
         isAnonymous: isAnonymous,
         priority: priority || 'Medium',
         sourceComplaint: complaint._id,
+        attachments: Array.isArray(attachments) ? attachments : [],
+        evidenceIdUrl: evidenceIdUrl || '',
+        eSignature: eSignature || '',
+        certificationAcknowledged: certificationAcknowledged === true || certificationAcknowledged === 'true',
         isFilingComplaintAgainstSomeone: isFilingComplaintAgainstSomeone === true || isFilingComplaintAgainstSomeone === 'true',
         respondentName: respondentName || '',
         respondentRelationship: respondentRelationship || '',
@@ -197,10 +224,7 @@ router.get('/my', protectUser, async (req, res) => {
       .limit(parseInt(limit))
       .select('-adminNotes -statusHistory');
 
-    const manualBlottersForUser = await Blotter.find({
-      isDeleted: false,
-      complainantUser: req.user._id
-    })
+    const manualBlottersForUser = await Blotter.find(buildManualBlotterFilter(req.user._id))
       .populate('defendantUser', 'firstName lastName email')
       .sort({ createdAt: -1 });
 
