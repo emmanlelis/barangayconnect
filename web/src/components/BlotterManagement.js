@@ -2117,6 +2117,33 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 disabled={sendDocumentLoading}
               />
             </Form.Item>
+            <Form.Item label="Document Content">
+              <div
+                className="signature-overlay-canvas signature-overlay-editor summon-signature-editor"
+                style={{
+                  border: '1px solid #d9d9d9',
+                  borderRadius: 8,
+                  overflow: 'visible'
+                }}
+                onPointerDownCapture={handleSummonSignaturePointerDown}
+                onPointerMoveCapture={handleSummonSignaturePointerMove}
+                onPointerUpCapture={finishSummonSignatureDrag}
+                onPointerCancelCapture={finishSummonSignatureDrag}
+              >
+                <ReactQuill
+                  ref={subpoenaBodyEditorRef}
+                  theme="snow"
+                  value={subpoenaBody}
+                  onChange={setSubpoenaBody}
+                  modules={{ toolbar: RICH_TEXT_TOOLBAR }}
+                  formats={RICH_TEXT_FORMATS}
+                  style={{ minHeight: 280, background: '#fff' }}
+                />
+              </div>
+              <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
+                Drag saved signatures in the preview to position them in the document.
+              </Text>
+            </Form.Item>
             <Form.Item
               label="Send to"
               help="Select the complainant, respondent, or both. Sent copies are recorded under Sent Documents."
@@ -2153,33 +2180,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 />
               </Form.Item>
             )}
-            <Form.Item label="Document Content">
-              <div
-                className="signature-overlay-canvas signature-overlay-editor summon-signature-editor"
-                style={{
-                  border: '1px solid #d9d9d9',
-                  borderRadius: 8,
-                  overflow: 'visible'
-                }}
-                onPointerDownCapture={handleSummonSignaturePointerDown}
-                onPointerMoveCapture={handleSummonSignaturePointerMove}
-                onPointerUpCapture={finishSummonSignatureDrag}
-                onPointerCancelCapture={finishSummonSignatureDrag}
-              >
-                <ReactQuill
-                  ref={subpoenaBodyEditorRef}
-                  theme="snow"
-                  value={subpoenaBody}
-                  onChange={setSubpoenaBody}
-                  modules={{ toolbar: RICH_TEXT_TOOLBAR }}
-                  formats={RICH_TEXT_FORMATS}
-                  style={{ minHeight: 280, background: '#fff' }}
-                />
-              </div>
-              <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
-                Drag saved signatures in the preview to position them in the document.
-              </Text>
-            </Form.Item>
             <Space wrap>
               <Button
                 icon={<PrinterOutlined />}
