@@ -1040,7 +1040,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const isNewAppSubmission = filterType === 'new' || selectedBlotter?.status === 'new';
   const isInitialScheduleUpdate = isNewAppSubmission;
   const isOngoingSection = filterType === 'ongoing';
-  const isKpMediationBlotter = selectedBlotter?.isForKpMediation === true;
+  const isKpMediationBlotter = selectedBlotter?.isForKpMediation === true
+    || selectedBlotter?.sourceComplaint?.isForKpMediation === true;
   const isCertificateDocument = resolutionStatus === 'certificate-action'
     && selectedBlotter?.status === 'lupon';
   const isOngoingRecordVisitUpdate = isOngoingSection

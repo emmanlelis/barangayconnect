@@ -96,6 +96,8 @@ describe('mobile complaint submission persistence', () => {
         category: 'Civil & Financial Disputes (Subject to KP Mediation)',
         priority: 'Medium',
         location: 'Barangay Hall',
+        isForKpMediation: true,
+        earliestMediationDate: '2026-12-20',
         isAnonymous: false,
         images: [],
         attachments,
@@ -110,13 +112,47 @@ describe('mobile complaint submission persistence', () => {
       attachments,
       evidenceIdUrl: 'https://media.example/id.jpg',
       eSignature: 'data:image/png;base64,signature',
-      certificationAcknowledged: true
+      certificationAcknowledged: true,
+      isForKpMediation: true,
+      earliestMediationDate: '2026-12-20'
     }));
     expect(Blotter.create).toHaveBeenCalledWith(expect.objectContaining({
       attachments,
       evidenceIdUrl: 'https://media.example/id.jpg',
       eSignature: 'data:image/png;base64,signature',
-      certificationAcknowledged: true
+      certificationAcknowledged: true,
+      isForKpMediation: true,
+      earliestMediationDate: '2026-12-20'
+    }));
+  });
+
+  test('preserves the record-only selection on both records', async () => {
+    const response = await fetch(baseUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        title: 'Noise report',
+        description: 'A record-only report.',
+        category: 'Community, Public Order & Administrative Reports (Usually "For Record Only" or Ordinance Enforcement)',
+        priority: 'Medium',
+        location: 'Barangay Hall',
+        isForKpMediation: false,
+        earliestMediationDate: '',
+        isAnonymous: false
+      })
+    });
+
+    expect(response.status).toBe(201);
+    expect(Complaint.create).toHaveBeenCalledWith(expect.objectContaining({
+      isForKpMediation: false,
+      earliestMediationDate: null
+    }));
+    expect(Blotter.create).toHaveBeenCalledWith(expect.objectContaining({
+      isForKpMediation: false,
+      earliestMediationDate: null
     }));
   });
 });
