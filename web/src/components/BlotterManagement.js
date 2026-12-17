@@ -2076,6 +2076,374 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   ];
   const shouldShowCounters = !hideCountersForFilterTypes.includes(filterType);
 
+  const documentGenerationSection = (
+    <>
+      <Divider orientation="left">Document Generation</Divider>
+      <Card size="small" title="Generate Document" style={{ marginBottom: 16 }}>
+        <Text type="secondary">
+          Choose any active template saved in Documents. You can edit the content and drag saved signatures before printing or sending.
+        </Text>
+        <Space wrap style={{ display: 'flex', marginTop: 16 }}>
+          <Select
+            value={selectedLetterTemplate}
+            options={documentTemplateOptions}
+            onChange={(templateKey) => {
+              setSelectedLetterTemplate(templateKey);
+              setSubpoenaSubject('');
+              setSubpoenaBody('');
+              setDocumentEmailRecipients([]);
+            }}
+            style={{ minWidth: 280 }}
+            disabled={sendDocumentLoading || blotterUpdatedForSummonEmail}
+          />
+          <Button
+            type="primary"
+            icon={<FileTextOutlined />}
+            onClick={() => generateDocumentDraft(selectedLetterTemplate)}
+            disabled={
+              !isSelectedDocumentTemplateAvailable
+              || updateLoading
+              || sendDocumentLoading
+              || blotterUpdatedForSummonEmail
+            }
+          >
+            {selectedLetterTemplate === 'subpoena' ? 'Generate Summon' : 'Generate Document'}
+          </Button>
+          <Text type="secondary">
+            Template: {documentTemplates[selectedLetterTemplate]?.name || documentTemplateOptions.find((option) => option.value === selectedLetterTemplate)?.label}
+          </Text>
+        </Space>
+
+        {(subpoenaSubject || subpoenaBody) ? (
+          <>
+            <Form.Item label="Document Subject" style={{ marginTop: 16 }}>
+              <Input
+                value={subpoenaSubject}
+                onChange={(event) => setSubpoenaSubject(event.target.value)}
+                maxLength={200}
+                disabled={sendDocumentLoading}
+              />
+            </Form.Item>
+            <Form.Item
+              label="Send to"
+              help="Select the complainant, respondent, or both. Sent copies are recorded under Sent Documents."
+            >
+              <Checkbox.Group
+                options={[
+                  { label: 'Complainant', value: 'complainant' },
+                  { label: 'Respondent', value: 'defendant' }
+                ]}
+                value={documentEmailRecipients}
+                onChange={setDocumentEmailRecipients}
+                disabled={sendDocumentLoading}
+              />
+            </Form.Item>
+            {documentEmailRecipients.includes('complainant') && (
+              <Form.Item label="Complainant Email" required>
+                <Input
+                  type="email"
+                  value={complainantEmail}
+                  onChange={(event) => setComplainantEmail(event.target.value)}
+                  placeholder="Enter complainant email address"
+                  disabled={sendDocumentLoading}
+                />
+              </Form.Item>
+            )}
+            {documentEmailRecipients.includes('defendant') && (
+              <Form.Item label="Respondent Email" required>
+                <Input
+                  type="email"
+                  value={defendantEmail}
+                  onChange={(event) => setDefendantEmail(event.target.value)}
+                  placeholder="Enter respondent email address"
+                  disabled={sendDocumentLoading}
+                />
+              </Form.Item>
+            )}
+            <Form.Item label="Document Content">
+              <div
+                className="signature-overlay-canvas signature-overlay-editor summon-signature-editor"
+                style={{
+                  border: '1px solid #d9d9d9',
+                  borderRadius: 8,
+                  overflow: 'visible'
+                }}
+                onPointerDownCapture={handleSummonSignaturePointerDown}
+                onPointerMoveCapture={handleSummonSignaturePointerMove}
+                onPointerUpCapture={finishSummonSignatureDrag}
+                onPointerCancelCapture={finishSummonSignatureDrag}
+              >
+                <ReactQuill
+                  ref={subpoenaBodyEditorRef}
+                  theme="snow"
+                  value={subpoenaBody}
+                  onChange={setSubpoenaBody}
+                  modules={{ toolbar: RICH_TEXT_TOOLBAR }}
+                  formats={RICH_TEXT_FORMATS}
+                  style={{ minHeight: 280, background: '#fff' }}
+                />
+              </div>
+              <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
+                Drag saved signatures in the preview to position them in the document.
+              </Text>
+            </Form.Item>
+            <Space wrap>
+              <Button
+                icon={<PrinterOutlined />}
+                onClick={() => handlePrintDocument({
+                  blotter: selectedBlotter,
+                  documentType: selectedLetterTemplate,
+                  subject: subpoenaSubject,
+                  body: subpoenaBody
+                })}
+                disabled={
+                  !isSelectedDocumentTemplateAvailable
+                  || !subpoenaSubject.trim()
+                  || !subpoenaBody.trim()
+                  || sendDocumentLoading
+                }
+              >
+                Print Document
+              </Button>
+              <Button
+                type="primary"
+                icon={<MailOutlined />}
+                onClick={handleSendGeneratedDocumentEmail}
+                loading={sendDocumentLoading}
+                disabled={
+                  !subpoenaSubject.trim()
+                  || !subpoenaBody.trim()
+                  || !isSelectedDocumentTemplateAvailable
+                  || documentEmailRecipients.length === 0
+                  || documentEmailRecipients.some((recipientType) => (
+                    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+                      recipientType === 'complainant'
+                        ? complainantEmail.trim()
+                        : defendantEmail.trim()
+                    )
+                  ))
+                }
+              >
+                Send Document
+              </Button>
+              {selectedLetterTemplate === 'subpoena'
+                && isNewAppSubmission
+                && resolutionStatus === 'ongoing'
+                && (
+                  <Button
+                    icon={<MailOutlined />}
+                    loading={sendSummonLoading}
+                    onClick={() => handleUpdateSubmit({ sendSummonEmail: true })}
+                    disabled={
+                      !subpoenaSubject.trim()
+                      || !subpoenaBody.trim()
+                      || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(defendantEmail.trim())
+                      || (!selectedDefendant && !defendantAccountResolution)
+                    }
+                  >
+                    {blotterUpdatedForSummonEmail ? 'Retry Send Summon' : 'Update & Send Summon'}
+                  </Button>
+                )}
+            </Space>
+          </>
+        ) : (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description="Choose a template and generate a document to review and edit it here."
+            style={{ marginTop: 16 }}
+          />
+        )}
+      </Card>
+    </>
+  );
+  const documentationSection = (
+    <Form.Item
+      label={<Text strong>Documentation / Case Notes</Text>}
+      required
+    >
+      <Input.TextArea
+        rows={4}
+        placeholder="Enter staff notes about this case. Notes are saved to Notes History."
+        value={documentation}
+        disabled={blotterUpdatedForSummonEmail}
+        onChange={(e) => setDocumentation(e.target.value)}
+      />
+    </Form.Item>
+  );
+  const attachDefendantSection = isNewAppSubmission && resolutionStatus === 'ongoing' && (
+    <>
+      <Divider orientation="left">Attach Defendant Account</Divider>
+      <Card
+        size="small"
+        title="Complainant-supplied Respondent/Defendant Details"
+        style={{ marginBottom: 12 }}
+      >
+        <Row gutter={[12, 12]}>
+          {[
+            ['Name', selectedBlotter.respondentName || selectedBlotter.respondent || 'Not provided'],
+            ['Address', selectedBlotter.respondentAddress || 'Not provided'],
+            ['Contact number', selectedBlotter.respondentContactNumber || 'Not provided'],
+            ['Email address', selectedBlotter.respondentEmail || 'Not provided']
+          ].map(([label, value]) => (
+            <Col xs={24} sm={12} key={label}>
+              <div style={{
+                height: '100%',
+                minWidth: 0,
+                padding: 10,
+                border: '1px solid #f0f0f0',
+                borderRadius: 6,
+                backgroundColor: '#fafafa'
+              }}>
+                <Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
+                  {label}
+                </Text>
+                <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                  {value}
+                </Text>
+              </div>
+            </Col>
+          ))}
+        </Row>
+      </Card>
+      <Alert
+        type="warning"
+        showIcon
+        message="Please match the information you've searched from the supplied information of the complainant to make sure we are attaching the correct Respondent/Defendant."
+        style={{ marginBottom: 12 }}
+      />
+      <Form.Item
+        label={<Text strong>Search Defendant</Text>}
+        required
+        help="Enter at least 2 characters, then press Enter or click Search to view matching accounts."
+      >
+        <Input.Search
+          allowClear
+          enterButton="Search"
+          disabled={blotterUpdatedForSummonEmail}
+          loading={defendantSearchLoading}
+          placeholder="Search by name, email, or phone number"
+          value={defendantSearchQuery}
+          onChange={(event) => {
+            defendantSearchRequestIdRef.current += 1;
+            setDefendantSearchQuery(event.target.value);
+            setDefendantOptions([]);
+            setDefendantSearchPerformed(false);
+            setDefendantSearchLoading(false);
+            setDefendantAccountResolution(null);
+          }}
+          onSearch={handleDefendantSearch}
+        />
+      </Form.Item>
+      {defendantSearchPerformed && !defendantSearchLoading && (
+        defendantOptions.length > 0 ? (
+          <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 4, marginBottom: 12 }}>
+            <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+              {defendantOptions.length} matching account{defendantOptions.length === 1 ? '' : 's'}
+            </Text>
+            {defendantOptions.map((user) => {
+              const isAttached = selectedDefendant?._id === user._id;
+              const name = [user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ')
+                || getUserDisplayName(user)
+                || 'Unnamed account';
+              const accountDetails = [
+                ['Address', formatAddress(user.address) || 'Not provided'],
+                ['Email address', user.email || 'Not provided'],
+                ['Phone number', user.phoneNumber || 'Not provided']
+              ];
+
+              return (
+                <Card key={user._id} size="small" style={{ marginBottom: 8 }}>
+                  <Row gutter={[12, 8]} align="middle">
+                    <Col xs={24} md={18}>
+                      <Text strong>{name}</Text>
+                      <VerifiedBadge user={user} />
+                      <Row gutter={[12, 8]} style={{ marginTop: 8 }}>
+                        {accountDetails.map(([label, value]) => (
+                          <Col xs={24} sm={12} key={label}>
+                            <Text type="secondary" style={{ display: 'block' }}>{label}</Text>
+                            <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                              {value}
+                            </Text>
+                          </Col>
+                        ))}
+                      </Row>
+                    </Col>
+                    <Col xs={24} md={6}>
+                      <Button
+                        type={isAttached ? 'default' : 'primary'}
+                        block
+                        disabled={isAttached || blotterUpdatedForSummonEmail}
+                        onClick={() => handleSelectDefendant(user._id)}
+                      >
+                        {isAttached ? 'Attached' : 'Attach Account'}
+                      </Button>
+                    </Col>
+                  </Row>
+                </Card>
+              );
+            })}
+          </div>
+        ) : (
+          <Empty description="No matching accounts found" style={{ margin: '16px 0' }} />
+        )
+      )}
+      {(defendantSearchPerformed || defendantAccountResolution)
+        && !selectedDefendant
+        && !selectedBlotter?.defendantUser && (
+          <Card size="small" style={{ marginBottom: 12, backgroundColor: '#fafafa' }}>
+            <Radio.Group
+              value={defendantAccountResolution || undefined}
+              disabled={blotterUpdatedForSummonEmail}
+              onChange={(event) => setDefendantAccountResolution(event.target.value)}
+            >
+              <Space direction="vertical">
+                <Radio value="no-matching-account">No matching account found</Radio>
+                <Text type="secondary" style={{ marginLeft: 24 }}>
+                  Continue without linking a defendant account. The complainant-supplied respondent details remain on the blotter.
+                </Text>
+                <Radio value="complainant-supplied-info">Use the information supplied by the Complainant</Radio>
+                <Text type="secondary" style={{ marginLeft: 24 }}>
+                  Use the submitted respondent name, address, contact, and email without linking or sending a defendant-account notification.
+                </Text>
+              </Space>
+            </Radio.Group>
+          </Card>
+        )}
+      {selectedDefendant && (
+        <Card
+          size="small"
+          style={{ marginBottom: 12, backgroundColor: '#f6ffed', borderColor: '#b7eb8f' }}
+          title={(
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <CheckOutlined style={{ color: '#52c41a' }} />
+              <Text strong>Defendant Selected</Text>
+              <Tag color="green" style={{ marginLeft: 8 }}>Attached</Tag>
+            </div>
+          )}
+        >
+          <Text>
+            {getUserDisplayName(selectedDefendant)}
+            <VerifiedBadge user={selectedDefendant} />
+          </Text>
+          <br />
+          <Text type="secondary">{selectedDefendant.email || 'No email on account'}</Text>
+          <br />
+          <Button
+            size="small"
+            style={{ marginTop: 8 }}
+            onClick={() => {
+              setSelectedDefendant(null);
+              setDefendantEmail('');
+              setDefendantAccountResolution(null);
+            }}
+          >
+            Clear Selection
+          </Button>
+        </Card>
+      )}
+    </>
+  );
+
   return (
     <div style={{ padding: '24px' }}>
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
@@ -2384,182 +2752,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 </Radio.Group>
               </Form.Item>
 
-              <Divider orientation="left">Document Generation</Divider>
-              <Card size="small" title="Generate Document" style={{ marginBottom: 16 }}>
-                <Text type="secondary">
-                  Choose any active template saved in Documents. You can edit the content and drag saved signatures before printing or sending.
-                </Text>
-                <Space wrap style={{ display: 'flex', marginTop: 16 }}>
-                  <Select
-                    value={selectedLetterTemplate}
-                    options={documentTemplateOptions}
-                    onChange={(templateKey) => {
-                      setSelectedLetterTemplate(templateKey);
-                      setSubpoenaSubject('');
-                      setSubpoenaBody('');
-                      setDocumentEmailRecipients([]);
-                    }}
-                    style={{ minWidth: 280 }}
-                    disabled={sendDocumentLoading || blotterUpdatedForSummonEmail}
-                  />
-                  <Button
-                    type="primary"
-                    icon={<FileTextOutlined />}
-                    onClick={() => generateDocumentDraft(selectedLetterTemplate)}
-                    disabled={
-                      !isSelectedDocumentTemplateAvailable
-                      || updateLoading
-                      || sendDocumentLoading
-                      || blotterUpdatedForSummonEmail
-                    }
-                  >
-                    {selectedLetterTemplate === 'subpoena' ? 'Generate Summon' : 'Generate Document'}
-                  </Button>
-                  <Text type="secondary">
-                    Template: {documentTemplates[selectedLetterTemplate]?.name || documentTemplateOptions.find((option) => option.value === selectedLetterTemplate)?.label}
-                  </Text>
-                </Space>
-
-                {(subpoenaSubject || subpoenaBody) ? (
-                  <>
-                    <Form.Item label="Document Subject" style={{ marginTop: 16 }}>
-                      <Input
-                        value={subpoenaSubject}
-                        onChange={(event) => setSubpoenaSubject(event.target.value)}
-                        maxLength={200}
-                        disabled={sendDocumentLoading}
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label="Send to"
-                      help="Select the complainant, respondent, or both. Sent copies are recorded under Sent Documents."
-                    >
-                      <Checkbox.Group
-                        options={[
-                          { label: 'Complainant', value: 'complainant' },
-                          { label: 'Respondent', value: 'defendant' }
-                        ]}
-                        value={documentEmailRecipients}
-                        onChange={setDocumentEmailRecipients}
-                        disabled={sendDocumentLoading}
-                      />
-                    </Form.Item>
-                    {documentEmailRecipients.includes('complainant') && (
-                      <Form.Item label="Complainant Email" required>
-                        <Input
-                          type="email"
-                          value={complainantEmail}
-                          onChange={(event) => setComplainantEmail(event.target.value)}
-                          placeholder="Enter complainant email address"
-                          disabled={sendDocumentLoading}
-                        />
-                      </Form.Item>
-                    )}
-                    {documentEmailRecipients.includes('defendant') && (
-                      <Form.Item label="Respondent Email" required>
-                        <Input
-                          type="email"
-                          value={defendantEmail}
-                          onChange={(event) => setDefendantEmail(event.target.value)}
-                          placeholder="Enter respondent email address"
-                          disabled={sendDocumentLoading}
-                        />
-                      </Form.Item>
-                    )}
-                    <Form.Item label="Document Content">
-                      <div
-                        className="signature-overlay-canvas signature-overlay-editor summon-signature-editor"
-                        style={{
-                          border: '1px solid #d9d9d9',
-                          borderRadius: 8,
-                          overflow: 'visible'
-                        }}
-                        onPointerDownCapture={handleSummonSignaturePointerDown}
-                        onPointerMoveCapture={handleSummonSignaturePointerMove}
-                        onPointerUpCapture={finishSummonSignatureDrag}
-                        onPointerCancelCapture={finishSummonSignatureDrag}
-                      >
-                        <ReactQuill
-                          ref={subpoenaBodyEditorRef}
-                          theme="snow"
-                          value={subpoenaBody}
-                          onChange={setSubpoenaBody}
-                          modules={{ toolbar: RICH_TEXT_TOOLBAR }}
-                          formats={RICH_TEXT_FORMATS}
-                          style={{ minHeight: 280, background: '#fff' }}
-                        />
-                      </div>
-                      <Text type="secondary" style={{ display: 'block', marginTop: 6 }}>
-                        Drag saved signatures in the preview to position them in the document.
-                      </Text>
-                    </Form.Item>
-                    <Space wrap>
-                      <Button
-                        icon={<PrinterOutlined />}
-                        onClick={() => handlePrintDocument({
-                          blotter: selectedBlotter,
-                          documentType: selectedLetterTemplate,
-                          subject: subpoenaSubject,
-                          body: subpoenaBody
-                        })}
-                        disabled={
-                          !isSelectedDocumentTemplateAvailable
-                          || !subpoenaSubject.trim()
-                          || !subpoenaBody.trim()
-                          || sendDocumentLoading
-                        }
-                      >
-                        Print Document
-                      </Button>
-                      <Button
-                        type="primary"
-                        icon={<MailOutlined />}
-                        onClick={handleSendGeneratedDocumentEmail}
-                        loading={sendDocumentLoading}
-                        disabled={
-                          !subpoenaSubject.trim()
-                          || !subpoenaBody.trim()
-                          || !isSelectedDocumentTemplateAvailable
-                          || documentEmailRecipients.length === 0
-                          || documentEmailRecipients.some((recipientType) => (
-                            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-                              recipientType === 'complainant'
-                                ? complainantEmail.trim()
-                                : defendantEmail.trim()
-                            )
-                          ))
-                        }
-                      >
-                        Send Document
-                      </Button>
-                      {selectedLetterTemplate === 'subpoena'
-                        && isNewAppSubmission
-                        && resolutionStatus === 'ongoing'
-                        && (
-                          <Button
-                            icon={<MailOutlined />}
-                            loading={sendSummonLoading}
-                            onClick={() => handleUpdateSubmit({ sendSummonEmail: true })}
-                            disabled={
-                              !subpoenaSubject.trim()
-                              || !subpoenaBody.trim()
-                              || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(defendantEmail.trim())
-                              || (!selectedDefendant && !defendantAccountResolution)
-                            }
-                          >
-                            {blotterUpdatedForSummonEmail ? 'Retry Send Summon' : 'Update & Send Summon'}
-                          </Button>
-                        )}
-                    </Space>
-                  </>
-                ) : (
-                  <Empty
-                    image={Empty.PRESENTED_IMAGE_SIMPLE}
-                    description="Choose a template and generate a document to review and edit it here."
-                    style={{ marginTop: 16 }}
-                  />
-                )}
-              </Card>
+              {!isInitialScheduleUpdate && documentGenerationSection}
 
               {resolutionStatus === 'lupon' && (
                 <>
@@ -2587,18 +2780,9 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 </>
               )}
 
-              <Form.Item
-                label={<Text strong>Documentation / Case Notes</Text>}
-                required
-              >
-                <Input.TextArea
-                  rows={4}
-                  placeholder="Enter staff notes about this case. Notes are saved to Notes History."
-                  value={documentation}
-                  disabled={blotterUpdatedForSummonEmail}
-                  onChange={(e) => setDocumentation(e.target.value)}
-                />
-              </Form.Item>
+              {!isInitialScheduleUpdate && documentationSection}
+
+              {isInitialScheduleUpdate && attachDefendantSection}
 
               {(isInitialScheduleUpdate
                 ? resolutionStatus
@@ -2752,187 +2936,11 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                       />
                     )}
 
-                  {isNewAppSubmission && resolutionStatus === 'ongoing' && (
-                    <>
-                      <Divider orientation="left">Attach Defendant Account</Divider>
-
-                      <Card
-                        size="small"
-                        title="Complainant-supplied Respondent/Defendant Details"
-                        style={{ marginBottom: 12 }}
-                      >
-                        <Row gutter={[12, 12]}>
-                          {[
-                            ['Name', selectedBlotter.respondentName || selectedBlotter.respondent || 'Not provided'],
-                            ['Address', selectedBlotter.respondentAddress || 'Not provided'],
-                            ['Contact number', selectedBlotter.respondentContactNumber || 'Not provided'],
-                            ['Email address', selectedBlotter.respondentEmail || 'Not provided']
-                          ].map(([label, value]) => (
-                            <Col xs={24} sm={12} key={label}>
-                              <div style={{
-                                height: '100%',
-                                minWidth: 0,
-                                padding: 10,
-                                border: '1px solid #f0f0f0',
-                                borderRadius: 6,
-                                backgroundColor: '#fafafa'
-                              }}>
-                                <Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
-                                  {label}
-                                </Text>
-                                <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                                  {value}
-                                </Text>
-                              </div>
-                            </Col>
-                          ))}
-                        </Row>
-                      </Card>
-                      <Alert
-                        type="warning"
-                        showIcon
-                        message="Please match the information you've searched from the supplied information of the complainant to make sure we are attaching the correct Respondent/Defendant."
-                        style={{ marginBottom: 12 }}
-                      />
-
-                      <Form.Item
-                        label={<Text strong>Search Defendant</Text>}
-                        required
-                        help="Enter at least 2 characters, then press Enter or click Search to view matching accounts."
-                      >
-                        <Input.Search
-                          allowClear
-                          enterButton="Search"
-                          disabled={blotterUpdatedForSummonEmail}
-                          loading={defendantSearchLoading}
-                          placeholder="Search by name, email, or phone number"
-                          value={defendantSearchQuery}
-                          onChange={(event) => {
-                            defendantSearchRequestIdRef.current += 1;
-                            setDefendantSearchQuery(event.target.value);
-                            setDefendantOptions([]);
-                            setDefendantSearchPerformed(false);
-                            setDefendantSearchLoading(false);
-                            setDefendantAccountResolution(null);
-                          }}
-                          onSearch={handleDefendantSearch}
-                        />
-                      </Form.Item>
-
-                      {defendantSearchPerformed && !defendantSearchLoading && (
-                        defendantOptions.length > 0 ? (
-                          <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 4, marginBottom: 12 }}>
-                            <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-                              {defendantOptions.length} matching account{defendantOptions.length === 1 ? '' : 's'}
-                            </Text>
-                            {defendantOptions.map((user) => {
-                              const isAttached = selectedDefendant?._id === user._id;
-                              const name = [user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ')
-                                || getUserDisplayName(user)
-                                || 'Unnamed account';
-                              const accountDetails = [
-                                ['Address', formatAddress(user.address) || 'Not provided'],
-                                ['Email address', user.email || 'Not provided'],
-                                ['Phone number', user.phoneNumber || 'Not provided']
-                              ];
-
-                              return (
-                                <Card key={user._id} size="small" style={{ marginBottom: 8 }}>
-                                  <Row gutter={[12, 8]} align="middle">
-                                    <Col xs={24} md={18}>
-                                      <Text strong>{name}</Text>
-                                      <VerifiedBadge user={user} />
-                                      <Row gutter={[12, 8]} style={{ marginTop: 8 }}>
-                                        {accountDetails.map(([label, value]) => (
-                                          <Col xs={24} sm={12} key={label}>
-                                            <Text type="secondary" style={{ display: 'block' }}>{label}</Text>
-                                            <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                                              {value}
-                                            </Text>
-                                          </Col>
-                                        ))}
-                                      </Row>
-                                    </Col>
-                                    <Col xs={24} md={6}>
-                                      <Button
-                                        type={isAttached ? 'default' : 'primary'}
-                                        block
-                                        disabled={isAttached || blotterUpdatedForSummonEmail}
-                                        onClick={() => handleSelectDefendant(user._id)}
-                                      >
-                                        {isAttached ? 'Attached' : 'Attach Account'}
-                                      </Button>
-                                    </Col>
-                                  </Row>
-                                </Card>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <Empty description="No matching accounts found" style={{ margin: '16px 0' }} />
-                        )
-                      )}
-
-                      {(defendantSearchPerformed || defendantAccountResolution)
-                        && !selectedDefendant
-                        && !selectedBlotter?.defendantUser && (
-                          <Card size="small" style={{ marginBottom: 12, backgroundColor: '#fafafa' }}>
-                            <Radio.Group
-                              value={defendantAccountResolution || undefined}
-                              disabled={blotterUpdatedForSummonEmail}
-                              onChange={(event) => setDefendantAccountResolution(event.target.value)}
-                            >
-                              <Space direction="vertical">
-                                <Radio value="no-matching-account">No matching account found</Radio>
-                                <Text type="secondary" style={{ marginLeft: 24 }}>
-                                  Continue without linking a defendant account. The complainant-supplied respondent details remain on the blotter.
-                                </Text>
-                                <Radio value="complainant-supplied-info">Use the information supplied by the Complainant</Radio>
-                                <Text type="secondary" style={{ marginLeft: 24 }}>
-                                  Use the submitted respondent name, address, contact, and email without linking or sending a defendant-account notification.
-                                </Text>
-                              </Space>
-                            </Radio.Group>
-                          </Card>
-                        )}
-
-                      {selectedDefendant && (
-                        <Card
-                          size="small"
-                          style={{ marginBottom: 12, backgroundColor: '#f6ffed', borderColor: '#b7eb8f' }}
-                          title={
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                              <CheckOutlined style={{ color: '#52c41a' }} />
-                              <Text strong>Defendant Selected</Text>
-                              <Tag color="green" style={{ marginLeft: 8 }}>Attached</Tag>
-                            </div>
-                          }
-                        >
-                          <Text>
-                            {getUserDisplayName(selectedDefendant)}
-                            <VerifiedBadge user={selectedDefendant} />
-                          </Text>
-                          <br />
-                          <Text type="secondary">{selectedDefendant.email || 'No email on account'}</Text>
-                          <br />
-                          <Button
-                            size="small"
-                            style={{ marginTop: 8 }}
-                            onClick={() => {
-                              setSelectedDefendant(null);
-                              setDefendantEmail('');
-                              setDefendantAccountResolution(null);
-                            }}
-                          >
-                            Clear Selection
-                          </Button>
-                        </Card>
-                      )}
-
-                    </>
-                  )}
                 </>
               )}
+
+              {isInitialScheduleUpdate && resolutionStatus && documentGenerationSection}
+              {isInitialScheduleUpdate && resolutionStatus && documentationSection}
 
               <Form.Item>
                 <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
