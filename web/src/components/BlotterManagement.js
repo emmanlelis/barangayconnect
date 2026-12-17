@@ -1369,12 +1369,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       return;
     }
 
-    const documentTitle = documentTemplates[documentType]?.name
-      || (documentType === 'certificate_to_file_action'
-        ? 'Certificate to File Action'
-        : documentType === 'subpoena'
-          ? 'Summon / Mediation Notice'
-          : 'Generated Document');
     const safeText = (text) => String(text || '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -1435,7 +1429,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       </head>
       <body>
         <div class="header">
-          <h2>${safeText(documentTitle)}</h2>
           <h3>${safeText(printSubject)}</h3>
           <p>Case Number: ${safeText(printBlotter.caseNumber)}</p>
         </div>

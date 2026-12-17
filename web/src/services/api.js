@@ -98,7 +98,11 @@ export const adminAPI = {
   }),
   createComplaint: (data) => api.post('/complaints', data),
   createManualBlotter: (data) => api.post('/admin/blotters', data),
-  sendGeneratedDocumentEmail: (caseNumber, data) => api.post('/blotters/generated-document-email', { caseNumber, ...data }),
+  sendGeneratedDocumentEmail: (caseNumber, data) => api.post(
+    '/blotters/generated-document-email',
+    { caseNumber, ...data },
+    { timeout: 60000 }
+  ),
   sendSubpoenaEmail: (caseNumber, data) => api.post('/blotters/subpoena-email', { caseNumber, ...data }),
   sendCertificateEmail: (caseNumber, data) => api.post('/blotters/certificate-email', { caseNumber, ...data }),
   searchUsers: (params) => api.get('/admin/users', { params }),
