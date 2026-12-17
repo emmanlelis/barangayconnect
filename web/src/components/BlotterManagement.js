@@ -100,10 +100,12 @@ const RICH_TEXT_FORMATS = [
 
 const getBlotterAttachments = (...blotters) => {
   for (const blotter of blotters) {
-    for (const key of ['attachments', 'evidence', 'images']) {
-      const attachments = blotter?.[key];
-      if (Array.isArray(attachments) && attachments.length > 0) {
-        return attachments;
+    for (const source of [blotter, blotter?.sourceComplaint]) {
+      for (const key of ['attachments', 'evidence', 'images']) {
+        const attachments = source?.[key];
+        if (Array.isArray(attachments) && attachments.length > 0) {
+          return attachments;
+        }
       }
     }
   }
