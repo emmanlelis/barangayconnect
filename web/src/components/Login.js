@@ -23,6 +23,19 @@ const Login = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  const handleBackFromRecovery = () => {
+    setShowForgotPassword(false);
+    setOtpStep(false);
+    setSetupRequired(false);
+    setVerificationId('');
+    setSetupKey('');
+    setOtpAuthUrl('');
+    setAccountLabel('');
+    setPendingCredentials({ email: '', password: '' });
+    setError('');
+    setOtpRequirementNotice(false);
+  };
+
   const onFinish = async (values) => {
     setLoading(true);
     setError('');
@@ -73,7 +86,7 @@ const Login = () => {
   };
 
   if (showForgotPassword) {
-    return <ForgotPassword onBack={() => setShowForgotPassword(false)} />;
+    return <ForgotPassword onBack={handleBackFromRecovery} />;
   }
 
   return (
@@ -132,7 +145,7 @@ const Login = () => {
                     className="login-forgot-button"
                     onClick={() => setShowForgotPassword(true)}
                   >
-                    Forgot password?
+                    Account recovery
                   </Button>
                 </div>
                 <Form.Item
@@ -224,6 +237,21 @@ const Login = () => {
                   }}
                 >
                   Back to Sign In
+                </Button>
+              </Form.Item>
+            )}
+
+            {otpStep && (
+              <Form.Item>
+                <Button
+                  type="link"
+                  block
+                  onClick={() => {
+                    setError('');
+                    setShowForgotPassword(true);
+                  }}
+                >
+                  Lost your authenticator? Use account recovery
                 </Button>
               </Form.Item>
             )}

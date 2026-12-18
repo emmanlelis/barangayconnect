@@ -63,7 +63,7 @@ exports.protectAdmin = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     
-    const admin = await Admin.findById(decoded.id);
+    const admin = await Admin.findById(decoded.id).select('+tokenVersion');
     if (!admin) {
       return res.status(401).json({
         success: false,
@@ -82,6 +82,13 @@ exports.protectAdmin = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: 'Account is deactivated.'
+      });
+    }
+
+    if ((decoded.tokenVersion || 0) !== (admin.tokenVersion || 0)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Your admin session has expired. Please sign in again.'
       });
     }
 
@@ -143,8 +150,13 @@ exports.optionalAuth = async (req, res, next) => {
     }
 
     // Try to find admin
-    let admin = await Admin.findById(decoded.id);
-    if (admin && admin.isActive && !admin.isLocked) {
+    let admin = await Admin.findById(decoded.id).select('+tokenVersion');
+    if (
+      admin
+      && admin.isActive
+      && !admin.isLocked
+      && (decoded.tokenVersion || 0) === (admin.tokenVersion || 0)
+    ) {
       req.admin = admin;
       return next();
     }

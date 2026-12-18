@@ -9,7 +9,7 @@ const { Title, Text } = Typography;
 const ForgotPassword = ({ onBack }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [step, setStep] = useState(1); // 1: identify admin, 2: otp+password
+  const [step, setStep] = useState(1);
   const [identifier, setIdentifier] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [form] = Form.useForm();
@@ -23,7 +23,10 @@ const ForgotPassword = ({ onBack }) => {
       if (response.data.success) {
         setIdentifier(values.identifier);
         setStep(2);
-        setSuccessMessage(response.data.message || 'Account verified. Enter your authenticator code.');
+        setSuccessMessage(
+          response.data.message
+          || 'If an active admin account matches this email, a recovery code has been sent.'
+        );
         form.resetFields();
       } else {
         setError(response.data.message || 'Failed to start password reset');
@@ -53,10 +56,11 @@ const ForgotPassword = ({ onBack }) => {
       });
 
       if (response.data.success) {
-        setSuccessMessage('Password reset successfully! Redirecting to login...');
+        localStorage.removeItem('adminToken');
+        setSuccessMessage('Password reset. You will set up your authenticator again after signing in.');
         setTimeout(() => {
           onBack();
-        }, 2000);
+        }, 3500);
       } else {
         setError(response.data.message || 'Failed to reset password');
       }
@@ -72,9 +76,11 @@ const ForgotPassword = ({ onBack }) => {
       <div className="login-container">
         <Card className="login-card">
           <div className="login-header">
-            <Title level={2}>Reset Admin Password</Title>
+            <Title level={2}>Admin Account Recovery</Title>
             <Text type="secondary">
-              {step === 1 ? 'Enter your admin email' : 'Enter authenticator code and new password'}
+              {step === 1
+                ? 'Recover a forgotten password or replace a lost authenticator.'
+                : 'Enter the email code and choose a new password. Your authenticator will be reset.'}
             </Text>
           </div>
 
@@ -105,7 +111,7 @@ const ForgotPassword = ({ onBack }) => {
               >
                 <Input
                   prefix={<UserOutlined />}
-                  placeholder="Admin Email"
+                  placeholder="Registered admin email"
                   size="large"
                   disabled={loading}
                 />
@@ -143,13 +149,13 @@ const ForgotPassword = ({ onBack }) => {
               <Form.Item
                 name="otp"
                 rules={[
-                  { required: true, message: 'Please enter your authenticator code' },
-                  { pattern: /^\d{6}$/, message: 'Authenticator code must be 6 digits' }
+                  { required: true, message: 'Please enter the email recovery code' },
+                  { pattern: /^\d{6}$/, message: 'Recovery code must be 6 digits' }
                 ]}
               >
                 <Input
                   prefix={<LockOutlined />}
-                  placeholder="6-digit authenticator code"
+                  placeholder="6-digit email recovery code"
                   size="large"
                   maxLength={6}
                   disabled={loading}
@@ -193,7 +199,7 @@ const ForgotPassword = ({ onBack }) => {
                   block
                   className="login-button"
                 >
-                  Reset Password
+                  Reset Password and Authenticator
                 </Button>
               </Form.Item>
 
@@ -217,7 +223,7 @@ const ForgotPassword = ({ onBack }) => {
 
           <div className="login-footer">
             <Text type="secondary">
-              For barangay officials only
+              If you no longer have access to your registered email, contact your system administrator.
             </Text>
           </div>
         </Card>

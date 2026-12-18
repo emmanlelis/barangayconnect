@@ -1,6 +1,7 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const { body, validationResult } = require('express-validator');
 const { authenticator } = require('otplib');
 const User = require('../models/User');
@@ -22,11 +23,27 @@ const router = express.Router();
 const LOGIN_SETUP_EXPIRY_MS = 10 * 60 * 1000;
 const LOGIN_SETUP_MAX_ATTEMPTS = 5;
 const AUTHENTICATOR_ISSUER = 'BarangayConnect';
+const PASSWORD_RECOVERY_CODE_EXPIRY_MS = 15 * 60 * 1000;
+const PASSWORD_RECOVERY_MAX_ATTEMPTS = 5;
 const pendingLoginSetups = new Map();
+const passwordRecoveryRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 3,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many recovery requests. Please try again later.' }
+});
+const passwordRecoveryVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many recovery attempts. Please try again later.' }
+});
 
 // Generate JWT Token
-const generateToken = (id, isAdmin = false) => {
-  return jwt.sign({ id, isAdmin }, process.env.JWT_SECRET, {
+const generateToken = (id, isAdmin = false, tokenVersion = 0) => {
+  return jwt.sign({ id, isAdmin, ...(isAdmin ? { tokenVersion } : {}) }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE,
   });
 };
@@ -44,9 +61,22 @@ const cleanupExpiredLoginSetups = () => {
 
 const createPasswordResetCode = () => String(crypto.randomInt(100000, 1000000));
 
-const hashResetCode = (code) => crypto.createHash('sha256').update(String(code)).digest('hex');
+const hashResetCode = (code) => crypto
+  .createHmac('sha256', process.env.JWT_SECRET)
+  .update(String(code))
+  .digest('hex');
 
-const sendPasswordResetEmail = async ({ to, name, code }) => {
+const isResetCodeValid = (code, storedHash) => {
+  if (typeof storedHash !== 'string' || !/^[a-f\d]{64}$/i.test(storedHash)) {
+    return false;
+  }
+
+  const providedHash = Buffer.from(hashResetCode(code), 'hex');
+  const expectedHash = Buffer.from(storedHash, 'hex');
+  return crypto.timingSafeEqual(providedHash, expectedHash);
+};
+
+const sendPasswordResetEmail = async ({ to, code }) => {
   try {
     const transport = await getMailTransport();
     if (!transport) return false;
@@ -55,8 +85,8 @@ const sendPasswordResetEmail = async ({ to, name, code }) => {
     await transport.sendMail({
       from: settings.smtpFromEmail || process.env.SMTP_FROM || process.env.SMTP_USER,
       to,
-      subject: 'BarangayConnect Password Reset Code',
-      text: `Your BarangayConnect password reset code is: ${code}. It expires in 15 minutes. If you did not request this, ignore this message.`
+      subject: 'BarangayConnect Admin Account Recovery Code',
+      text: `Your BarangayConnect admin account recovery code is: ${code}. It expires in 15 minutes. Using it will reset your password and remove the current authenticator setup; you will set up an authenticator again the next time you sign in. If you did not request this, ignore this message.`
     });
 
     return true;
@@ -65,9 +95,6 @@ const sendPasswordResetEmail = async ({ to, name, code }) => {
     return false;
   }
 };
-
-const buildPasswordResetDebugMessage = (code) =>
-  process.env.NODE_ENV === 'production' ? null : `SMTP not configured. Use this reset code for testing: ${code}`;
 
 const normalizeResetIdentifier = (value) => {
   const trimmed = String(value || '').trim();
@@ -92,7 +119,8 @@ const findAdminForReset = async (identifier) => {
     return null;
   }
 
-  return Admin.findOne({ email: normalizedIdentifier }).select('+password +authenticatorSecret');
+  return Admin.findOne({ email: normalizedIdentifier })
+    .select('+resetPasswordToken +resetPasswordExpire +resetPasswordAttempts');
 };
 
 const buildLoginSetupLabel = (account, accountType = 'user') => {
@@ -553,7 +581,7 @@ router.post('/login', [
       }
 
       if (setupEntry.accountType === 'admin') {
-        const admin = await Admin.findById(setupEntry.accountId).select('+authenticatorSecret');
+        const admin = await Admin.findById(setupEntry.accountId).select('+authenticatorSecret +tokenVersion');
         if (!admin || !admin.isActive) {
           pendingLoginSetups.delete(verificationId);
           return res.status(401).json({
@@ -570,7 +598,7 @@ router.post('/login', [
         await admin.save();
         pendingLoginSetups.delete(verificationId);
 
-        const token = generateToken(admin._id, true);
+        const token = generateToken(admin._id, true, admin.tokenVersion || 0);
         return res.json({
           success: true,
           message: 'Admin login successful',
@@ -624,7 +652,9 @@ router.post('/login', [
     const isEmailLogin = loginIdentifier.includes('@');
 
     // Check if it's an admin login
-    const admin = isEmailLogin ? await Admin.findOne({ email: normalizedEmail }).select('+password +authenticatorSecret') : null;
+    const admin = isEmailLogin
+      ? await Admin.findOne({ email: normalizedEmail }).select('+password +authenticatorSecret +tokenVersion')
+      : null;
     if (admin) {
       if (admin.isLocked) {
         return res.status(423).json({
@@ -673,7 +703,7 @@ router.post('/login', [
         }
 
         await admin.resetLoginAttempts();
-        const token = generateToken(admin._id, true);
+        const token = generateToken(admin._id, true, admin.tokenVersion || 0);
 
         return res.json({
           success: true,
@@ -808,11 +838,11 @@ router.post('/login', [
   }
 });
 
-// @desc    Start admin password reset using authenticator
+// @desc    Send an admin account recovery code
 // @route   POST /api/auth/forgot-password
 // @access  Public
-router.post('/forgot-password', [
-  body('identifier').notEmpty().withMessage('Admin email is required')
+router.post('/forgot-password', passwordRecoveryRequestLimiter, [
+  body('identifier').trim().isEmail().withMessage('A valid admin email is required')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -824,41 +854,67 @@ router.post('/forgot-password', [
       });
     }
 
+    const genericResponse = {
+      success: true,
+      message: 'If an active admin account matches this email, a recovery code has been sent.'
+    };
     const admin = await findAdminForReset(req.body.identifier);
     if (!admin || !admin.isActive) {
-      return res.json({
-        success: true,
-        message: 'If the account exists, you can continue with authenticator verification.'
-      });
+      return res.json(genericResponse);
     }
 
-    if (!admin.authenticatorSecret) {
-      return res.status(400).json({
-        success: false,
-        message: 'Authenticator is not set up for this admin account. Please contact a super admin.'
-      });
+    const code = createPasswordResetCode();
+    const codeHash = hashResetCode(code);
+    const updated = await Admin.updateOne(
+      { _id: admin._id },
+      {
+        $set: {
+          resetPasswordToken: codeHash,
+          resetPasswordExpire: new Date(Date.now() + PASSWORD_RECOVERY_CODE_EXPIRY_MS),
+          resetPasswordAttempts: 0
+        }
+      }
+    );
+    if (updated.matchedCount !== 1) {
+      return res.json(genericResponse);
     }
 
-    res.json({
-      success: true,
-      message: 'Account verified. Enter your authenticator code and new password.'
+    const emailSent = await sendPasswordResetEmail({
+      to: admin.email,
+      code
     });
+    if (!emailSent) {
+      await Admin.updateOne(
+        { _id: admin._id, resetPasswordToken: codeHash },
+        {
+          $unset: { resetPasswordToken: 1, resetPasswordExpire: 1 },
+          $set: { resetPasswordAttempts: 0 }
+        }
+      );
+      return res.status(503).json({
+        success: false,
+        message: 'Recovery email could not be sent. Please contact your system administrator.'
+      });
+    }
+
+    return res.json(genericResponse);
   } catch (error) {
     console.error('Forgot password error:', error);
     res.status(500).json({
       success: false,
-      message: error?.message || 'Failed to start password reset'
+      message: 'Failed to start account recovery. Please try again later.'
     });
   }
 });
 
-// @desc    Reset admin password using authenticator code
+// @desc    Reset admin password and authenticator using an email recovery code
 // @route   POST /api/auth/reset-password
 // @access  Public
-router.post('/reset-password', [
-  body('identifier').notEmpty().withMessage('Admin email is required'),
-  body('otp').isLength({ min: 6, max: 6 }).withMessage('Authenticator code must be 6 digits'),
-  body('newPassword').isLength({ min: 6 }).withMessage('New password must be at least 6 characters')
+router.post('/reset-password', passwordRecoveryVerifyLimiter, [
+  body('identifier').trim().isEmail().withMessage('A valid admin email is required'),
+  body('otp').matches(/^\d{6}$/).withMessage('Recovery code must be 6 digits'),
+  body('newPassword').isLength({ min: 6 }).withMessage('New password must be at least 6 characters'),
+  body('confirmPassword').notEmpty().withMessage('Confirm password is required')
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -871,7 +927,7 @@ router.post('/reset-password', [
     }
 
     const { identifier, otp, newPassword, confirmPassword } = req.body;
-    if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+    if (newPassword !== confirmPassword) {
       return res.status(400).json({
         success: false,
         message: 'Passwords do not match'
@@ -879,43 +935,103 @@ router.post('/reset-password', [
     }
 
     const admin = await findAdminForReset(identifier);
-    if (!admin || !admin.isActive) {
+    const now = new Date();
+    if (
+      !admin
+      || !admin.isActive
+      || !admin.resetPasswordToken
+      || !admin.resetPasswordExpire
+      || admin.resetPasswordExpire <= now
+      || (admin.resetPasswordAttempts || 0) >= PASSWORD_RECOVERY_MAX_ATTEMPTS
+    ) {
       return res.status(400).json({
         success: false,
-        message: 'Invalid account for password reset'
+        message: 'Invalid or expired recovery code. Request a new code and try again.'
       });
     }
 
-    if (!admin.authenticatorSecret) {
+    const attemptLimitFilter = {
+      $or: [
+        { resetPasswordAttempts: { $lt: PASSWORD_RECOVERY_MAX_ATTEMPTS } },
+        { resetPasswordAttempts: { $exists: false } }
+      ]
+    };
+
+    if (!isResetCodeValid(String(otp || '').trim(), admin.resetPasswordToken)) {
+      const attemptUpdate = await Admin.updateOne(
+        {
+          _id: admin._id,
+          resetPasswordToken: admin.resetPasswordToken,
+          resetPasswordExpire: { $gt: now },
+          ...attemptLimitFilter
+        },
+        { $inc: { resetPasswordAttempts: 1 } }
+      );
+      if (attemptUpdate.modifiedCount === 1) {
+        const nextAttemptCount = (admin.resetPasswordAttempts || 0) + 1;
+        if (nextAttemptCount >= PASSWORD_RECOVERY_MAX_ATTEMPTS) {
+          await Admin.updateOne(
+            {
+              _id: admin._id,
+              resetPasswordToken: admin.resetPasswordToken,
+              resetPasswordAttempts: { $gte: PASSWORD_RECOVERY_MAX_ATTEMPTS }
+            },
+            {
+              $unset: { resetPasswordToken: 1, resetPasswordExpire: 1 },
+              $set: { resetPasswordAttempts: 0 }
+            }
+          );
+        }
+      }
+
       return res.status(400).json({
         success: false,
-        message: 'Authenticator is not set up for this admin account'
+        message: 'Invalid or expired recovery code. Request a new code and try again.'
       });
     }
 
-    const normalizedOtp = String(otp || '').trim();
-    const otpValid = authenticator.check(normalizedOtp, admin.authenticatorSecret);
-    if (!otpValid) {
-      return res.status(401).json({
+    const adminToReset = await Admin.findOneAndUpdate(
+      {
+        _id: admin._id,
+        resetPasswordToken: admin.resetPasswordToken,
+        resetPasswordExpire: { $gt: now },
+        ...attemptLimitFilter
+      },
+      {
+        $unset: { resetPasswordToken: 1, resetPasswordExpire: 1 },
+        $set: { resetPasswordAttempts: 0 }
+      },
+      { new: true }
+    ).select('+password +authenticatorSecret +tokenVersion');
+    if (!adminToReset || !adminToReset.isActive) {
+      return res.status(400).json({
         success: false,
-        message: 'Invalid authenticator code'
+        message: 'Invalid or expired recovery code. Request a new code and try again.'
       });
     }
 
-    admin.password = newPassword;
-    admin.resetPasswordToken = undefined;
-    admin.resetPasswordExpire = undefined;
-    await admin.save();
+    adminToReset.password = newPassword;
+    adminToReset.authenticatorSecret = null;
+    adminToReset.tokenVersion = (adminToReset.tokenVersion || 0) + 1;
+    adminToReset.loginAttempts = 0;
+    adminToReset.lockUntil = undefined;
+    await adminToReset.save();
 
-    res.json({
+    pendingLoginSetups.forEach((setupEntry, verificationId) => {
+      if (setupEntry.accountType === 'admin' && setupEntry.accountId === String(admin._id)) {
+        pendingLoginSetups.delete(verificationId);
+      }
+    });
+
+    return res.json({
       success: true,
-      message: 'Password reset successfully'
+      message: 'Password reset. Set up your authenticator again the next time you sign in.'
     });
   } catch (error) {
     console.error('Reset password error:', error);
     res.status(500).json({
       success: false,
-      message: error?.message || 'Failed to reset password'
+      message: 'Failed to reset your account. Please try again later.'
     });
   }
 });

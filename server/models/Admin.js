@@ -33,6 +33,11 @@ const adminSchema = new mongoose.Schema({
     select: false,
     default: null
   },
+  tokenVersion: {
+    type: Number,
+    default: 0,
+    select: false
+  },
   phoneNumber: {
     type: String,
     required: [true, 'Phone number is required'],
@@ -74,8 +79,19 @@ const adminSchema = new mongoose.Schema({
     default: 0
   },
   lockUntil: Date,
-  resetPasswordToken: String,
-  resetPasswordExpire: Date,
+  resetPasswordToken: {
+    type: String,
+    select: false
+  },
+  resetPasswordExpire: {
+    type: Date,
+    select: false
+  },
+  resetPasswordAttempts: {
+    type: Number,
+    default: 0,
+    select: false
+  },
   assignedComplaints: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Complaint'
@@ -95,7 +111,7 @@ const adminSchema = new mongoose.Schema({
 // Encrypt password using bcrypt
 adminSchema.pre('save', async function(next) {
   if (!this.isModified('password')) {
-    next();
+    return next();
   }
   
   const salt = await bcrypt.genSalt(10);
