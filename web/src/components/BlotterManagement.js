@@ -149,7 +149,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const [filteredBlotters, setFilteredBlotters] = useState([]);
   const [searchText, setSearchText] = useState('');
   const [selectedDateRange, setSelectedDateRange] = useState(null);
-  const [priorityFilter, setPriorityFilter] = useState(null);
   const [pangkatBlotterCount, setPangkatBlotterCount] = useState(0);
   const [ongoingBlotterCount, setOngoingBlotterCount] = useState(0);
   const location = useLocation();
@@ -272,7 +271,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   useEffect(() => {
     loadBlotters();
-  }, [filterType, priorityFilter]);
+  }, [filterType]);
 
   useEffect(() => {
     if (!updateModalVisible) return undefined;
@@ -315,7 +314,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     } else if (filterType === 'lupon') {
       loadOngoingBlotterCount();
     }
-  }, [filterType, priorityFilter]);
+  }, [filterType]);
 
   useEffect(() => {
     loadDocumentTemplates();
@@ -323,12 +322,12 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   useEffect(() => {
     filterBlotters();
-  }, [searchText, selectedDateRange, priorityFilter, blotters]);
+  }, [searchText, selectedDateRange, blotters]);
 
   const loadBlotters = async () => {
     try {
       setLoading(true);
-      const response = await adminAPI.getBlotters({ filterType, priority: priorityFilter });
+      const response = await adminAPI.getBlotters({ filterType });
       if (response.data.success) {
         const blotterList = response.data.data || [];
         setBlotters(blotterList);
@@ -347,7 +346,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   const loadPangkatBlotterCount = async () => {
     try {
-      const response = await adminAPI.getBlotters({ filterType: 'lupon', priority: priorityFilter });
+      const response = await adminAPI.getBlotters({ filterType: 'lupon' });
       if (response.data.success) {
         setPangkatBlotterCount((response.data.data || []).length);
       }
@@ -358,7 +357,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   const loadOngoingBlotterCount = async () => {
     try {
-      const response = await adminAPI.getBlotters({ filterType: 'ongoing', priority: priorityFilter });
+      const response = await adminAPI.getBlotters({ filterType: 'ongoing' });
       if (response.data.success) {
         setOngoingBlotterCount((response.data.data || []).length);
       }
@@ -474,11 +473,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         const blotterDate = moment(blotter.dateCreated);
         return blotterDate.isBetween(selectedDateRange[0], selectedDateRange[1], null, '[]');
       });
-    }
-
-    // Client-side priority filter (for when API doesn't filter by priority)
-    if (priorityFilter) {
-      filtered = filtered.filter(blotter => blotter.priority === priorityFilter);
     }
 
     setFilteredBlotters(filtered);
@@ -2053,6 +2047,10 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     },
   ];
 
+  if (['closed', 'no-show', 'resolved', 'certificate-action', 'record-purpose'].includes(filterType)) {
+    columns = columns.filter((column) => column.key !== 'daysOpen');
+  }
+
   if (filterType === 'recently-deleted') {
     columns.splice(5, 0, {
       title: 'Deleted On',
@@ -2633,26 +2631,11 @@ const BlotterManagement = ({ filterType = 'all' }) => {
             />
           </Col>
           <Col xs={24} sm={12} md={6}>
-            <Select
-              placeholder="Filter by Priority"
-              style={{ width: '100%' }}
-              allowClear
-              value={priorityFilter}
-              onChange={(value) => setPriorityFilter(value)}
-            >
-              <Select.Option value="High">High</Select.Option>
-              <Select.Option value="Medium">Medium</Select.Option>
-              <Select.Option value="Low">Low</Select.Option>
-              <Select.Option value="Urgent">Urgent</Select.Option>
-            </Select>
-          </Col>
-          <Col xs={24} sm={12} md={6}>
             <Button 
               icon={<FilterOutlined />}
               onClick={() => {
                 setSearchText('');
                 setSelectedDateRange(null);
-                setPriorityFilter(null);
               }}
               block
             >
@@ -2672,7 +2655,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
           />
         ) : (
           <Empty 
-            description={searchText || selectedDateRange || priorityFilter ? "No blotters found" : "No blotter records yet"}
+            description={searchText || selectedDateRange ? "No blotters found" : "No blotter records yet"}
             style={{ marginTop: '48px' }}
           />
         )}

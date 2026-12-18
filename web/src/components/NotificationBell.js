@@ -1,13 +1,16 @@
 import { BellOutlined } from '@ant-design/icons';
-import { Badge, Button, Dropdown, Empty, List, Spin, Tag, Typography, message } from 'antd';
+import { Alert, Badge, Button, Dropdown, Empty, List, Spin, Tag, Typography, message } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { adminAPI } from '../services/api';
+import { createMediationAlertPreviewNotifications } from '../utils/mediationAlertPreview';
 
 const { Text } = Typography;
 
 const NotificationBell = () => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
+  const demoPreviewEnabled = new URLSearchParams(window.location.search)
+    .get('demoMediationAlerts') === 'true';
 
   const loadNotifications = useCallback(async () => {
     setLoading(true);
@@ -26,10 +29,15 @@ const NotificationBell = () => {
   }, []);
 
   useEffect(() => {
+    if (demoPreviewEnabled) {
+      setNotifications(createMediationAlertPreviewNotifications());
+      return undefined;
+    }
+
     loadNotifications();
     const intervalId = window.setInterval(loadNotifications, 30000);
     return () => window.clearInterval(intervalId);
-  }, [loadNotifications]);
+  }, [demoPreviewEnabled, loadNotifications]);
 
   const markAsRead = async (notificationId) => {
     try {
@@ -56,10 +64,25 @@ const NotificationBell = () => {
     <div style={{ width: 360, maxHeight: 420, overflowY: 'auto', background: '#fff', borderRadius: 8, boxShadow: '0 6px 16px rgba(0,0,0,.12)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderBottom: '1px solid #f0f0f0' }}>
         <Text strong>Notifications</Text>
-        <Button type="link" size="small" disabled={notifications.length === 0} onClick={clearAll}>
+        <Button
+          type="link"
+          size="small"
+          disabled={demoPreviewEnabled || notifications.length === 0}
+          title={demoPreviewEnabled ? 'Clear all is disabled in demo preview mode' : undefined}
+          onClick={clearAll}
+        >
           Clear all
         </Button>
       </div>
+      {demoPreviewEnabled && (
+        <Alert
+          type="info"
+          showIcon
+          message="Demo preview"
+          description="Sample alerts only. They are shown in this browser and are not saved to production."
+          style={{ margin: 12, marginBottom: 0 }}
+        />
+      )}
       {loading ? (
         <div style={{ padding: 24, textAlign: 'center' }}>
           <Spin size="small" />
@@ -72,11 +95,12 @@ const NotificationBell = () => {
           dataSource={notifications}
           renderItem={(notification) => {
             const isRead = notification.read === true || notification.isRead === true;
+            const isDemoPreview = notification.isDemoPreview === true;
             return (
               <List.Item
-                onClick={() => !isRead && markAsRead(notification._id)}
+                onClick={() => !isRead && !isDemoPreview && markAsRead(notification._id)}
                 style={{
-                  cursor: isRead ? 'default' : 'pointer',
+                  cursor: isRead || isDemoPreview ? 'default' : 'pointer',
                   padding: '12px 16px',
                   background: isRead ? '#fff' : '#f6f8ff'
                 }}
@@ -92,7 +116,9 @@ const NotificationBell = () => {
                     </>
                   }
                 />
-                {!isRead && <Tag color="blue">New</Tag>}
+                {isDemoPreview
+                  ? <Tag color="gold">DEMO</Tag>
+                  : !isRead && <Tag color="blue">New</Tag>}
               </List.Item>
             );
           }}

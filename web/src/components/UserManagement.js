@@ -755,6 +755,7 @@ const UserManagement = () => {
           dataSource={users}
           rowKey="_id"
           loading={loading}
+          scroll={userSection === 'active' ? { y: 480, x: 'max-content' } : undefined}
           pagination={{
             current: pagination.current,
             pageSize: pagination.pageSize,
