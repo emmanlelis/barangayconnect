@@ -217,6 +217,21 @@
   box-shadow: 0 0 0 3px rgba(156, 135, 255, 0.14);
 }
 
+.login-otp-field .ant-input-affix-wrapper {
+  border-color: rgba(156, 135, 255, 0.48);
+  background: #fff;
+}
+
+.login-otp-field .ant-input-affix-wrapper .ant-input {
+  color: #111827;
+  caret-color: #111827;
+}
+
+.login-otp-field .ant-input-affix-wrapper .ant-input::placeholder,
+.login-otp-field .ant-input-prefix {
+  color: #64748b;
+}
+
 .login-container .ant-form-item-explain-error {
   color: #ffafb6;
 }

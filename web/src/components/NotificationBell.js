@@ -118,7 +118,7 @@ const NotificationBell = () => {
                 />
                 {isDemoPreview
                   ? <Tag color="gold">DEMO</Tag>
-                  : !isRead && <Tag color="blue">New</Tag>}
+                  : !isRead && <Tag color="purple">New</Tag>}
               </List.Item>
             );
           }}

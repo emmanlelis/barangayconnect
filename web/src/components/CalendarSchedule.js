@@ -65,7 +65,7 @@ const CalendarSchedule = () => {
     const colorMap = {
       'Urgent': 'red',
       'High': 'orange',
-      'Medium': 'blue',
+      'Medium': 'purple',
       'Low': 'default'
     };
     return colorMap[priority] || 'default';
@@ -206,7 +206,7 @@ const CalendarSchedule = () => {
                               height: '120px',
                               cursor: isCurrentMonthDay ? 'pointer' : 'default',
                               backgroundColor: isSelected 
-                                ? '#e6f7ff' 
+                                ? '#f3f0ff'
                                 : isToday && isCurrentMonthDay
                                 ? '#f6ffed'
                                 : isCurrentMonthDay 
@@ -278,7 +278,7 @@ const CalendarSchedule = () => {
                         <div>
                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '4px' }}>
                             <Text strong>{event.caseNumber}</Text>
-                            <Tag color="blue">{event.scheduleLabel || 'Scheduled'}</Tag>
+                            <Tag color="purple">{event.scheduleLabel || 'Scheduled'}</Tag>
                           </div>
                         </div>
                       }

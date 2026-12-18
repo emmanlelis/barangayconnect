@@ -12,7 +12,8 @@ root.render(
     <ConfigProvider
       theme={{
         token: {
-          colorPrimary: '#007AFF',
+          colorPrimary: '#7367ff',
+          colorInfo: '#7367ff',
         },
       }}
     >

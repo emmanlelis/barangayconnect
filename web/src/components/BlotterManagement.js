@@ -1838,7 +1838,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   const getStatusColor = (status) => {
     const colors = {
-      new: 'blue',
+      new: 'purple',
       ongoing: 'processing',
       'ongoing-no-mediation': 'processing',
       'ongoing-2nd': 'processing',
@@ -2011,7 +2011,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       render: (_, record) => {
         const label = getBlotterFilingPurposeLabel(record);
         const color = label === 'KP Mediation'
-          ? 'blue'
+          ? 'purple'
           : label === 'Record Purposes Only'
             ? 'green'
             : 'default';
@@ -2524,7 +2524,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 title="Total Blotters"
                 value={stats.total}
                 prefix={<FileTextOutlined />}
-                valueStyle={{ color: '#1890ff' }}
+                valueStyle={{ color: '#7367ff' }}
               />
             </Card>
           </Col>
@@ -3051,7 +3051,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 <Card size="small">
                   <Text strong>Case Number</Text>
                   <br />
-                  <Text style={{ fontSize: 16, color: '#1890ff' }}>
+                  <Text style={{ fontSize: 16, color: '#7367ff' }}>
                     {viewBlotter.caseNumber}
                   </Text>
                 </Card>
@@ -3488,7 +3488,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                                     ? 'Summon / Mediation Notice'
                                     : documentItem?.documentType || 'Generated document'}
                               </Text>
-                              <Tag color="blue" style={{ marginTop: 6, marginInlineEnd: 0 }}>Generated</Tag>
+                              <Tag color="purple" style={{ marginTop: 6, marginInlineEnd: 0 }}>Generated</Tag>
                               {documentItem?.printedAt && (
                                 <Tag
                                   color="green"
@@ -3596,7 +3596,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                                   ? recipientTypes.map((recipientType) => (
                                       <Tag
                                         key={recipientType}
-                                        color={recipientType === 'defendant' ? 'blue' : 'purple'}
+                                        color={recipientType === 'defendant' ? 'purple' : 'magenta'}
                                         style={{ marginInlineEnd: 0 }}
                                       >
                                         Sent to {recipientType === 'defendant' ? 'Defendant' : 'Complainant'}
@@ -3688,7 +3688,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                                   />
                                 ) : documentAttachment ? (
                                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: 12, textAlign: 'center' }}>
-                                    <FileTextOutlined style={{ fontSize: 32, color: '#1677ff' }} />
+                                    <FileTextOutlined style={{ fontSize: 32, color: '#7367ff' }} />
                                     <Text ellipsis style={{ maxWidth: 120 }}>{attachmentLabel}</Text>
                                   </div>
                                 ) : (
@@ -3706,7 +3706,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                               <Text ellipsis={{ tooltip: attachmentLabel }} style={{ fontSize: 12, display: 'block' }}>
                                 {attachmentLabel}
                               </Text>
-                              <Tag color={videoAttachment ? 'purple' : 'blue'} style={{ marginTop: 6 }}>
+                              <Tag color={videoAttachment ? 'purple' : 'cyan'} style={{ marginTop: 6 }}>
                                 {videoAttachment ? 'Video' : 'Photo'}
                               </Tag>
                             </div>

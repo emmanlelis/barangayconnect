@@ -111,7 +111,7 @@ const VerifyUsers = () => {
         if (user.verificationStatus === 'needs_information') {
           return <Tag color="gold">Needs Information</Tag>;
         }
-        return <Tag color="blue">Pending Review</Tag>;
+        return <Tag color="purple">Pending Review</Tag>;
       }
     },
     { title: 'Email', dataIndex: 'email', key: 'email' },

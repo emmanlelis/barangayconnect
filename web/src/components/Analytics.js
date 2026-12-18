@@ -52,7 +52,7 @@ const Analytics = () => {
               title="Total Complaints"
               value={analyticsData?.totalComplaints || 0}
               prefix={<TotalComplaints />}
-              valueStyle={{ color: '#1890ff' }}
+              valueStyle={{ color: '#7367ff' }}
             />
           </Card>
         </Col>
@@ -81,7 +81,7 @@ const Analytics = () => {
                 <Line 
                   type="monotone" 
                   dataKey="complaints" 
-                  stroke="#1890ff" 
+                  stroke="#7367ff"
                   strokeWidth={2}
                   dot={{ r: 4 }}
                 />
@@ -139,7 +139,7 @@ const Analytics = () => {
           <Space>
             <Text>Time Range: </Text>
             <Tag 
-              color={dateRange === '7d' ? 'blue' : dateRange === '30d' ? 'green' : 'orange'}
+              color={dateRange === '7d' ? 'purple' : dateRange === '30d' ? 'green' : 'orange'}
               onClick={() => handleDateRangeChange(dateRange)}
               style={{ cursor: 'pointer' }}
             >

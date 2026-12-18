@@ -29,15 +29,15 @@ const UserManagementHome = () => {
             tabIndex={0}
             aria-pressed={!isVerifiedView}
             style={{
-              backgroundColor: '#e6f4ff',
-              borderColor: !isVerifiedView ? '#1677ff' : '#91caff',
+              backgroundColor: '#f3f0ff',
+              borderColor: !isVerifiedView ? '#7367ff' : '#d8d2ff',
               height: '100%',
               borderWidth: !isVerifiedView ? 2 : 1
             }}
             onClick={() => navigate('/user-management/verify')}
             onKeyDown={(event) => handleTileKeyDown(event, '/user-management/verify')}
           >
-            <UserAddOutlined style={{ fontSize: 28, color: '#1677ff', marginBottom: 12 }} />
+            <UserAddOutlined style={{ fontSize: 28, color: '#7367ff', marginBottom: 12 }} />
             <Text>Review app account registrations and submitted identification documents.</Text>
           </Card>
         </Col>

@@ -52,7 +52,7 @@ const Complaints = () => {
 
   const getStatusColor = (status) => {
     const colors = {
-      'Pending': 'blue',
+      'Pending': 'purple',
       'In Progress': 'orange',
       'Under Review': 'cyan',
       'Resolved': 'green',

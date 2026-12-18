@@ -28,7 +28,7 @@ import {
 const { Paragraph, Text, Title } = Typography;
 
 const getStatusColor = (status) => ({
-  new: 'blue',
+  new: 'purple',
   ongoing: 'orange',
   'ongoing-no-mediation': 'orange',
   'ongoing-2nd': 'orange',

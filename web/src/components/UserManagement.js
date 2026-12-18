@@ -670,7 +670,7 @@ const UserManagement = () => {
               title="Total Users"
               value={stats.totalUsers || 0}
               prefix={<UserOutlined />}
-              valueStyle={{ color: '#1890ff' }}
+              valueStyle={{ color: '#7367ff' }}
             />
           </Card>
         </Col>
@@ -700,7 +700,7 @@ const UserManagement = () => {
               title="Users Today"
               value={stats.usersToday || 0}
               prefix={<UserOutlined />}
-              valueStyle={{ color: '#1890ff' }}
+              valueStyle={{ color: '#7367ff' }}
             />
           </Card>
         </Col>

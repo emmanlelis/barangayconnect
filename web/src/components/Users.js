@@ -202,7 +202,7 @@ const Users = () => {
       dataIndex: 'isVerified',
       key: 'verified',
       render: (isVerified) => (
-        <Tag color={isVerified ? 'blue' : 'default'}>
+        <Tag color={isVerified ? 'purple' : 'default'}>
           {isVerified ? 'Verified' : 'Not Verified'}
         </Tag>
       ),
@@ -424,7 +424,7 @@ const Users = () => {
                 </Tag>
               </p>
               <p><strong>Verified:</strong> 
-                <Tag color={selectedUser.isVerified ? 'blue' : 'default'}>
+                <Tag color={selectedUser.isVerified ? 'purple' : 'default'}>
                   {selectedUser.isVerified ? 'Verified' : 'Not Verified'}
                 </Tag>
               </p>

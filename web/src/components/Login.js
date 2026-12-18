@@ -179,6 +179,7 @@ const Login = () => {
 
                 <Form.Item
                   name="otp"
+                  className="login-otp-field"
                   rules={[
                     { required: true, message: 'Please enter your authenticator code' },
                     { pattern: /^\d{6}$/, message: 'Code must be 6 digits' }

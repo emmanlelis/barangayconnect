@@ -56,7 +56,7 @@ const Notifications = () => {
   const getNotificationIcon = (type) => {
     switch (type) {
       case 'complaint_submitted':
-        return <BellOutlined style={{ color: '#1890ff' }} />;
+        return <BellOutlined style={{ color: '#7367ff' }} />;
       case 'complaint_updated':
         return <CheckCircleOutlined style={{ color: '#52c41a' }} />;
       case 'complaint_resolved':
@@ -71,7 +71,7 @@ const Notifications = () => {
   const getNotificationColor = (type) => {
     switch (type) {
       case 'complaint_submitted':
-        return 'blue';
+        return 'purple';
       case 'complaint_updated':
         return 'green';
       case 'complaint_resolved':
@@ -139,7 +139,7 @@ const Notifications = () => {
                   description={item.message}
                 />
                 {!item.read && (
-                  <Tag color="blue" style={{ marginLeft: 8 }}>
+                  <Tag color="purple" style={{ marginLeft: 8 }}>
                     New
                   </Tag>
                 )}

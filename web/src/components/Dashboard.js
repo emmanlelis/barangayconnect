@@ -57,7 +57,7 @@ const Dashboard = () => {
 
   const getStatusColor = (status) => {
     const colors = {
-      'new': 'blue',
+      'new': 'purple',
       'ongoing': 'orange',
       'ongoing-no-mediation': 'orange',
       'ongoing-2nd': 'orange',
@@ -155,7 +155,7 @@ const Dashboard = () => {
     },
   ];
 
-  const COLORS = ['#0088FE', '#00C49F', '#FFBB28', '#FF8042', '#8884D8'];
+  const COLORS = ['#7367ff', '#00C49F', '#FFBB28', '#FF8042', '#8884D8'];
 
   if (loading) {
     return <div>Loading...</div>;
@@ -191,7 +191,7 @@ const Dashboard = () => {
       value: stats.totalComplaints || 0,
       icon: <FileTextOutlined />,
       to: '/blotters',
-      theme: { background: '#eef4ff', border: '#c9d8ff', accent: '#2457d6' }
+      theme: { background: '#f3f0ff', border: '#d8d2ff', accent: '#7367ff' }
     },
     {
       key: 'new-app',
@@ -307,7 +307,7 @@ const Dashboard = () => {
                       <YAxis />
                       <Tooltip />
                       <Legend />
-                      <Bar dataKey="count" fill="#1890ff" />
+                      <Bar dataKey="count" fill="#7367ff" />
                     </BarChart>
                   </ResponsiveContainer>
                 </Card>

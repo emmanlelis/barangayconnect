@@ -660,14 +660,14 @@ const Documents = () => {
                               onClick={() => selectTemplate(item.key)}
                               style={{
                                 width: '100%',
-                                borderColor: isSelected ? '#1677ff' : undefined,
-                                background: isSelected ? '#e6f4ff' : undefined
+                                borderColor: isSelected ? '#7367ff' : undefined,
+                                background: isSelected ? '#f3f0ff' : undefined
                               }}
                             >
                               <Space direction="vertical" style={{ width: '100%' }} size={6}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                                   <Text strong>{item.name}</Text>
-                                  {isSystemTemplate && <Tag color="blue">System</Tag>}
+                                  {isSystemTemplate && <Tag color="purple">System</Tag>}
                                 </div>
                                 <Text type="secondary" style={{ fontSize: 12 }}>{item.subjectTemplate || 'No subject'}</Text>
                                 <div>

@@ -2752,7 +2752,7 @@ const ManualComplaint = () => {
                                 {fileItem.name || fileItem.filename || `Attachment ${index + 1}`}
                               </Text>
                               <br />
-                              <Tag color={isVideo ? 'purple' : 'blue'} style={{ marginTop: 4 }}>
+                              <Tag color={isVideo ? 'purple' : 'cyan'} style={{ marginTop: 4 }}>
                                 {isVideo ? 'Video' : 'Photo'}
                               </Tag>
                             </div>
@@ -2808,7 +2808,7 @@ const ManualComplaint = () => {
                     <Col xs={24} md={8}>
                       <Text strong>Case Number:</Text>
                       <br />
-                      <Tag color="blue">{submittedCaseNumber || 'N/A'}</Tag>
+                      <Tag color="purple">{submittedCaseNumber || 'N/A'}</Tag>
                     </Col>
                     <Col xs={24} md={8}>
                       <Text strong>Complainant:</Text>
@@ -3031,7 +3031,7 @@ const ManualComplaint = () => {
       <Card 
         title={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FileTextOutlined style={{ color: '#1890ff' }} />
+            <FileTextOutlined style={{ color: '#7367ff' }} />
             <Title level={3} style={{ margin: 0 }}>
               Manual Blotter Logging
             </Title>

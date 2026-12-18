@@ -145,7 +145,7 @@ const Mediation = () => {
   const getStatusColor = (status) => {
     const colors = {
       pending: 'orange',
-      scheduled: 'blue',
+      scheduled: 'purple',
       'in-progress': 'processing',
       resolved: 'success',
       rejected: 'error'
@@ -199,7 +199,7 @@ const Mediation = () => {
         const linkedDefendant = defendant || record.defendant;
         return linkedDefendant ? (
           <Space>
-            <Tag color="blue">{linkedDefendant.firstName} {linkedDefendant.lastName}</Tag>
+            <Tag color="purple">{linkedDefendant.firstName} {linkedDefendant.lastName}</Tag>
             <VerifiedBadge user={linkedDefendant} />
           </Space>
         ) : <Tag>Not Yet Assigned</Tag>;
@@ -275,7 +275,7 @@ const Mediation = () => {
               title="Total Cases"
               value={complaints.length}
               prefix={<FileTextOutlined />}
-              valueStyle={{ color: '#1890ff' }}
+              valueStyle={{ color: '#7367ff' }}
             />
           </Card>
         </Col>
@@ -463,7 +463,7 @@ const Mediation = () => {
                 <div>
                   {(selectedComplaint.defendantDetails || selectedComplaint.defendant) ? (
                     <>
-                      <Tag color="blue">
+                      <Tag color="purple">
                         {(selectedComplaint.defendantDetails || selectedComplaint.defendant).firstName} {(selectedComplaint.defendantDetails || selectedComplaint.defendant).lastName}
                       </Tag>
                       <VerifiedBadge user={selectedComplaint.defendantDetails || selectedComplaint.defendant} />

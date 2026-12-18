@@ -40,14 +40,14 @@ const AdminWorkflow = () => {
   };
 
   const getStepColor = (step) => {
-    const colors = ['#1890ff', '#52c41a', '#13c2c2', '#faad14', '#389e0d', '#52c41a'];
+    const colors = ['#7367ff', '#52c41a', '#13c2c2', '#faad14', '#389e0d', '#52c41a'];
     return colors[step] || '#d9d9d9';
   };
 
   const getWorkflowIcon = (type) => {
     const icons = {
       pending: <FileTextOutlined style={{ color: '#faad14' }} />,
-      in_progress: <ClockCircleOutlined style={{ color: '#1890ff' }} />,
+      in_progress: <ClockCircleOutlined style={{ color: '#7367ff' }} />,
       under_review: <ExclamationCircleOutlined style={{ color: '#faad14' }} />,
       resolved: <CheckCircleOutlined style={{ color: '#52c41a' }} />,
       closed: <TrophyOutlined style={{ color: '#389e0d' }} />,
@@ -95,7 +95,7 @@ const AdminWorkflow = () => {
                   title="Total Complaints"
                   value={workflowData?.total || 0}
                   prefix={<FileTextOutlined />}
-                  valueStyle={{ color: '#1890ff' }}
+                  valueStyle={{ color: '#7367ff' }}
                 />
               </Col>
               <Col span={6}>
@@ -188,7 +188,7 @@ const AdminWorkflow = () => {
               mode="left"
               items={[
                 {
-                  color: '#1890ff',
+                  color: '#7367ff',
                   dot: <FileTextOutlined />,
                   children: (
                     <div>
