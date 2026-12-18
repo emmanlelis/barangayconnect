@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Card, Typography, Descriptions, Form, Input, Button, message, Row, Col } from 'antd';
-import { UserOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
+import { LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useAuth } from '../contexts/AuthContext';
 import { authAPI } from '../services/api';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const AdminUserManagement = () => {
   const { user, logout } = useAuth();
@@ -38,9 +38,6 @@ const AdminUserManagement = () => {
     <div style={{ padding: '24px' }}>
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
         <Col span={24}>
-          <Title level={2}>
-            <UserOutlined /> Admin User Management
-          </Title>
           <Text type="secondary">
             Manage admin account credentials and reset your admin password.
           </Text>

@@ -3,7 +3,7 @@ import { Button, Card, Col, Descriptions, Image, Input, Modal, Row, Space, Stati
 import { useCallback, useEffect, useState } from 'react';
 import { adminAPI } from '../services/api';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 const resolveDocumentUrl = (url) => {
   if (!url || /^https?:\/\//i.test(url)) return url;
@@ -132,7 +132,6 @@ const VerifyUsers = () => {
 
   return (
     <div>
-      <Title level={3}>Verify Account</Title>
       <Text type="secondary">Review registration applications and submitted identification documents. Approved users can then set up TOTP and submit blotter requests.</Text>
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col xs={24} sm={12} lg={8} xl={6}>

@@ -143,10 +143,7 @@ const CalendarSchedule = () => {
 
   return (
     <div style={{ padding: '24px' }}>
-      <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Title level={2} style={{ margin: 0 }}>
-          <CalendarOutlined /> Calendar Schedule
-        </Title>
+      <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
         <Space>
           <Button icon={<LeftOutlined />} onClick={handlePreviousMonth} />
           <Button type="primary" onClick={handleToday}>Today</Button>

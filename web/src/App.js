@@ -1,4 +1,19 @@
-import { CalendarOutlined, DashboardOutlined, FileTextOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
+import {
+  CalendarOutlined,
+  CheckCircleOutlined,
+  DashboardOutlined,
+  DeleteOutlined,
+  ExclamationCircleOutlined,
+  FileAddOutlined,
+  FileTextOutlined,
+  FolderOpenOutlined,
+  MailOutlined,
+  SafetyCertificateOutlined,
+  SyncOutlined,
+  TeamOutlined,
+  UserAddOutlined,
+  UserOutlined
+} from '@ant-design/icons';
 import { App as AntApp, Badge, Layout, Menu, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -18,29 +33,32 @@ import { adminAPI } from './services/api';
 const { Content, Header, Sider } = Layout;
 const { Title } = Typography;
 
-const getSectionTitle = (pathname) => {
+const getSectionHeader = (pathname) => {
   const sections = [
-    ['/blotters/closed/record-purpose', 'Record Purposes Only'],
-    ['/blotters/closed/certificate-action', 'Certificate to File Action'],
-    ['/blotters/closed/no-show', 'No Show Blotters'],
-    ['/blotters/closed/resolved', 'Resolved Blotters'],
-    ['/blotters/ongoing/pangkat', 'Pangkat Tagapagkasundo'],
-    ['/blotters/ongoing', 'Ongoing Blotters'],
-    ['/blotters/recently-deleted', 'Recently Deleted Blotters'],
-    ['/blotters/closed', 'Closed Blotters'],
-    ['/blotters/new', 'New App Blotters'],
-    ['/blotters', 'All Blotters'],
-    ['/user-management/verify', 'Verify Accounts'],
-    ['/user-management/verified', 'Verified Accounts'],
-    ['/user-management', 'User Management'],
-    ['/manual-blotter', 'Log a Blotter'],
-    ['/calendar-schedule', 'Calendar Schedule'],
-    ['/documents', 'Documents'],
-    ['/mail-settings', 'Mail Settings'],
-    ['/admin-user-management', 'Admin User Management'],
+    ['/blotters/closed/record-purpose', 'Record Purposes Only', <FileTextOutlined />],
+    ['/blotters/closed/certificate-action', 'Certificate to File Action', <SafetyCertificateOutlined />],
+    ['/blotters/closed/no-show', 'No Show Blotters', <ExclamationCircleOutlined />],
+    ['/blotters/closed/resolved', 'Resolved Blotters', <CheckCircleOutlined />],
+    ['/blotters/ongoing/pangkat', 'Pangkat Tagapagkasundo', <TeamOutlined />],
+    ['/blotters/ongoing', 'Ongoing Blotters', <SyncOutlined />],
+    ['/blotters/recently-deleted', 'Recently Deleted Blotters', <DeleteOutlined />],
+    ['/blotters/closed', 'Closed Blotters', <FolderOpenOutlined />],
+    ['/blotters/new', 'New App Blotters', <FileAddOutlined />],
+    ['/blotters', 'All Blotters', <FileTextOutlined />],
+    ['/user-management/verify', 'Verify Accounts', <UserAddOutlined />],
+    ['/user-management/verified', 'Verified Accounts', <SafetyCertificateOutlined />],
+    ['/user-management', 'User Management', <TeamOutlined />],
+    ['/manual-blotter', 'Log a Blotter', <FileAddOutlined />],
+    ['/calendar-schedule', 'Calendar Schedule', <CalendarOutlined />],
+    ['/documents', 'Documents', <FileTextOutlined />],
+    ['/mail-settings', 'Mail Settings', <MailOutlined />],
+    ['/admin-user-management', 'Admin User Management', <UserOutlined />],
   ];
 
-  return sections.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1] || 'Dashboard';
+  const section = sections.find(([path]) => pathname === path || pathname.startsWith(`${path}/`));
+  return section
+    ? { title: section[1], icon: section[2] }
+    : { title: 'Dashboard', icon: <DashboardOutlined /> };
 };
 
 function App() {
@@ -120,6 +138,7 @@ function App() {
     : location.pathname.startsWith('/user-management')
       ? '/user-management'
       : location.pathname;
+  const sectionHeader = getSectionHeader(location.pathname);
 
   if (isLoading) {
     return (
@@ -265,7 +284,8 @@ function App() {
         <Layout className="admin-main-layout">
           <Header className="admin-topbar">
             <Title level={4} className="admin-topbar-title">
-              {getSectionTitle(location.pathname)}
+              <span className="admin-topbar-section-icon" aria-hidden="true">{sectionHeader.icon}</span>
+              <span>{sectionHeader.title}</span>
             </Title>
             <NotificationBell />
           </Header>

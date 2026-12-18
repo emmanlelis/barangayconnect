@@ -2062,22 +2062,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     });
   }
 
-  const getTitleByFilter = () => {
-    const titles = {
-      all: 'All Blotters',
-      new: 'New Blotters',
-      ongoing: 'Ongoing Blotters',
-      closed: 'Closed Blotters',
-      'no-show': 'No Show Blotters',
-      resolved: 'Resolved Blotters',
-      'certificate-action': 'Certificate to File Action',
-      'record-purpose': 'Record Purposes Only',
-      lupon: 'Pangkat Tagapagkasundo',
-      'recently-deleted': 'Recently Deleted Blotters'
-    };
-    return titles[filterType] || 'Blotter Management';
-  };
-
   const getStats = () => {
     const source = blotters;
     const now = moment();
@@ -2498,14 +2482,6 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   return (
     <div style={{ padding: '24px' }}>
-      <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
-        <Col span={24}>
-          <Title level={2}>
-            <FileTextOutlined /> {getTitleByFilter()}
-          </Title>
-        </Col>
-      </Row>
-
       {filterType === 'recently-deleted' && (
         <Alert
           type="warning"

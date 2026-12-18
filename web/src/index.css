@@ -79,10 +79,19 @@ code {
 }
 
 .admin-topbar-title.ant-typography {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin: 0;
   color: #fff;
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
+}
+
+.admin-topbar-section-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 20px;
 }
 
 .admin-notification-button.ant-btn {
@@ -257,7 +266,7 @@ code {
   }
 
   .admin-topbar-title.ant-typography {
-    font-size: 16px;
+    font-size: 18px;
   }
   
   .site-layout-content {

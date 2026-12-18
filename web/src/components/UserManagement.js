@@ -35,7 +35,7 @@ import { useEffect, useRef, useState } from 'react';
 import api, { adminAPI } from '../services/api';
 import VerifiedBadge from './VerifiedBadge';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const resolveApiAssetUrl = (url) => {
   if (!url || /^https?:\/\//i.test(url)) return url;
   return new URL(url, api.defaults.baseURL).toString();
@@ -648,8 +648,8 @@ const UserManagement = () => {
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <Title level={2} style={{ marginBottom: 0 }}>User Management</Title>
         <Button
+          style={{ marginLeft: 'auto' }}
           type="primary"
           icon={<PlusOutlined />}
           onClick={() => {

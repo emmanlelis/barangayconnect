@@ -3029,14 +3029,6 @@ const ManualComplaint = () => {
   return (
     <div className="manual-complaint-container">
       <Card 
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FileTextOutlined style={{ color: '#7367ff' }} />
-            <Title level={3} style={{ margin: 0 }}>
-              Manual Blotter Logging
-            </Title>
-          </div>
-        }
         extra={
           <Popconfirm
             title="Clear all filled fields?"

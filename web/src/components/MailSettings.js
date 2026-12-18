@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Card, Form, Input, Button, Switch, message, Spin, Alert, Divider, Typography, Space, Tag } from 'antd';
-import { MailOutlined, SaveOutlined, CheckCircleOutlined, CloseCircleOutlined, SendOutlined } from '@ant-design/icons';
+import { SaveOutlined, CheckCircleOutlined, CloseCircleOutlined, SendOutlined } from '@ant-design/icons';
 import { adminAPI } from '../services/api';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 const MailSettings = () => {
@@ -104,10 +104,6 @@ const MailSettings = () => {
     <div style={{ padding: '24px' }}>
       <Card>
         <div style={{ marginBottom: '24px' }}>
-          <Title level={3} style={{ margin: 0 }}>
-            <MailOutlined style={{ marginRight: '12px' }} />
-            Mail Settings
-          </Title>
           <Text type="secondary">
             Configure email delivery for password resets, subpoenas, notifications, and generated documents
           </Text>

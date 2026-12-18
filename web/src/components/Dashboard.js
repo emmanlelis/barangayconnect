@@ -5,7 +5,7 @@ import {
     ExclamationCircleOutlined,
     FileTextOutlined
 } from '@ant-design/icons';
-import { Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Col, Row, Space, Statistic, Table, Tag, message } from 'antd';
 import moment from 'moment';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -22,8 +22,6 @@ import {
 import { adminAPI } from '../services/api';
 import MonthlyBlotterReport from './MonthlyBlotterReport';
 import VerifiedBadge from './VerifiedBadge';
-
-const { Title } = Typography;
 
 const Dashboard = () => {
   const navigate = useNavigate();
@@ -237,10 +235,6 @@ const Dashboard = () => {
 
   return (
     <div className="dashboard-page">
-            <div className="dashboard-header">
-              <Title level={2}>Dashboard Overview</Title>
-            </div>
-
             {/* Statistics Cards */}
             <Row gutter={[16, 16]} style={{ marginBottom: '24px' }}>
               {counterCards.map((card) => (

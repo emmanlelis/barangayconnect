@@ -607,14 +607,9 @@ const Documents = () => {
       <Card>
         <Space direction="vertical" style={{ width: '100%' }} size={16}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}>
-            <div>
-              <Title level={2} style={{ marginBottom: 4 }}>
-                <FileTextOutlined /> Documents
-              </Title>
-              <Text type="secondary">
-                Create, edit, and manage letter templates. Use the editor controls for formatting, alignment, and image insertion.
-              </Text>
-            </div>
+            <Text type="secondary">
+              Create, edit, and manage letter templates. Use the editor controls for formatting, alignment, and image insertion.
+            </Text>
             <Button icon={<EditOutlined />} onClick={handleOpenSignatureManager}>
               Manage eSignatures
             </Button>
