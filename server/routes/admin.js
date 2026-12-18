@@ -5,6 +5,7 @@ const Complaint = require('../models/Complaint');
 const Admin = require('../models/Admin');
 const User = require('../models/User');
 const Blotter = require('../models/Blotter');
+const Notification = require('../models/Notification');
 const { protectAdmin, authorize } = require('../middleware/auth');
 const { getMailTransport, getMailSettingsResponse, saveMailSettings, testMailSettings } = require('../services/mailService');
 const cloudinary = require('cloudinary').v2;
@@ -16,6 +17,7 @@ const {
   getStatusNotification,
   resolveBlotterRecipients
 } = require('../services/notificationService');
+const { syncMediationAlerts } = require('../services/mediationAlertService');
 const { buildAccountChangeLog } = require('../utils/accountChange');
 const {
   MEDIATION_TIME_SLOTS,
@@ -94,6 +96,82 @@ const hasBlotterRecord = (userId) => Blotter.exists({
 
 // All admin routes require admin authentication
 router.use(protectAdmin);
+
+router.get('/notifications', async (req, res) => {
+  try {
+    await syncMediationAlerts();
+
+    const notifications = await Notification.find({ recipient: req.admin._id })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+
+    res.json({
+      success: true,
+      data: notifications.map((notification) => ({
+        ...notification,
+        read: notification.isRead
+      }))
+    });
+  } catch (error) {
+    console.error('Get admin notifications error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to load notifications',
+      error: error.message
+    });
+  }
+});
+
+router.put('/notifications/:id/read', async (req, res) => {
+  try {
+    const notification = await Notification.findOneAndUpdate(
+      { _id: req.params.id, recipient: req.admin._id },
+      { $set: { isRead: true, readAt: new Date() } },
+      { new: true }
+    ).lean();
+
+    if (!notification) {
+      return res.status(404).json({
+        success: false,
+        message: 'Notification not found'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        ...notification,
+        read: true
+      }
+    });
+  } catch (error) {
+    console.error('Mark admin notification read error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to mark notification as read',
+      error: error.message
+    });
+  }
+});
+
+router.delete('/notifications', async (req, res) => {
+  try {
+    await Notification.deleteMany({ recipient: req.admin._id });
+
+    res.json({
+      success: true,
+      message: 'Notifications cleared'
+    });
+  } catch (error) {
+    console.error('Clear admin notifications error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to clear notifications',
+      error: error.message
+    });
+  }
+});
 
 // @desc    Get dashboard statistics
 // @route   GET /api/admin/dashboard

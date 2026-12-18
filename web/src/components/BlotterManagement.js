@@ -25,6 +25,7 @@ import {
   moveSignatureOverlayDrag,
   startSignatureOverlayDrag
 } from '../utils/signatureOverlay';
+import { isDocumentAttachment } from '../utils/attachmentUtils';
 import {
     formatDaysSinceFirstMediation,
     getFirstMediationScheduledDate,
@@ -3603,6 +3604,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                         {attachments.map((attachment, index) => {
                         const attachmentUrl = getAttachmentUrl(attachment);
                         const videoAttachment = isVideoAttachment(attachment);
+                        const documentAttachment = isDocumentAttachment(attachment, attachmentUrl);
                         const attachmentLabel = attachment?.filename || attachment?.originalName || `Attachment ${index + 1}`;
 
                         return (
@@ -3635,6 +3637,11 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                     muted
                                   />
+                                ) : documentAttachment ? (
+                                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, padding: 12, textAlign: 'center' }}>
+                                    <FileTextOutlined style={{ fontSize: 32, color: '#1677ff' }} />
+                                    <Text ellipsis style={{ maxWidth: 120 }}>{attachmentLabel}</Text>
+                                  </div>
                                 ) : (
                                   <img
                                     src={attachmentUrl}

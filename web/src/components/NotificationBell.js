@@ -1,0 +1,117 @@
+import { BellOutlined } from '@ant-design/icons';
+import { Badge, Button, Dropdown, Empty, List, Spin, Tag, Typography, message } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
+import { adminAPI } from '../services/api';
+
+const { Text } = Typography;
+
+const NotificationBell = () => {
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  const loadNotifications = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await adminAPI.getNotifications();
+      if (!response.data?.success || !Array.isArray(response.data.data)) {
+        throw new Error(response.data?.message || 'Unexpected notification response');
+      }
+      setNotifications(response.data.data);
+    } catch (error) {
+      console.error('Failed to load admin notifications:', error);
+      message.error(error.response?.data?.message || error.message || 'Failed to load notifications');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadNotifications();
+    const intervalId = window.setInterval(loadNotifications, 30000);
+    return () => window.clearInterval(intervalId);
+  }, [loadNotifications]);
+
+  const markAsRead = async (notificationId) => {
+    try {
+      await adminAPI.markNotificationRead(notificationId);
+      await loadNotifications();
+    } catch (error) {
+      console.error('Failed to mark notification as read:', error);
+      message.error(error.response?.data?.message || error.message || 'Failed to mark notification as read');
+    }
+  };
+
+  const clearAll = async () => {
+    try {
+      await adminAPI.clearAllNotifications();
+      setNotifications([]);
+    } catch (error) {
+      console.error('Failed to clear notifications:', error);
+      message.error(error.response?.data?.message || error.message || 'Failed to clear notifications');
+    }
+  };
+
+  const unreadCount = notifications.filter((notification) => !notification.read).length;
+  const dropdownContent = (
+    <div style={{ width: 360, maxHeight: 420, overflowY: 'auto', background: '#fff', borderRadius: 8, boxShadow: '0 6px 16px rgba(0,0,0,.12)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', borderBottom: '1px solid #f0f0f0' }}>
+        <Text strong>Notifications</Text>
+        <Button type="link" size="small" disabled={notifications.length === 0} onClick={clearAll}>
+          Clear all
+        </Button>
+      </div>
+      {loading ? (
+        <div style={{ padding: 24, textAlign: 'center' }}>
+          <Spin size="small" />
+        </div>
+      ) : notifications.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notifications" style={{ padding: 24 }} />
+      ) : (
+        <List
+          size="small"
+          dataSource={notifications}
+          renderItem={(notification) => {
+            const isRead = notification.read === true || notification.isRead === true;
+            return (
+              <List.Item
+                onClick={() => !isRead && markAsRead(notification._id)}
+                style={{
+                  cursor: isRead ? 'default' : 'pointer',
+                  padding: '12px 16px',
+                  background: isRead ? '#fff' : '#f6f8ff'
+                }}
+              >
+                <List.Item.Meta
+                  title={<Text strong>{notification.title}</Text>}
+                  description={
+                    <>
+                      <div>{notification.message}</div>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {notification.createdAt ? new Date(notification.createdAt).toLocaleString() : ''}
+                      </Text>
+                    </>
+                  }
+                />
+                {!isRead && <Tag color="blue">New</Tag>}
+              </List.Item>
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+
+  return (
+    <Dropdown
+      trigger={['click']}
+      placement="bottomRight"
+      dropdownRender={() => dropdownContent}
+    >
+      <Badge count={unreadCount} overflowCount={99}>
+        <Button type="text" icon={<BellOutlined />} aria-label="Notifications" />
+      </Badge>
+    </Dropdown>
+  );
+};
+
+export default NotificationBell;

@@ -10,11 +10,12 @@ import Documents from './components/Documents';
 import Login from './components/Login';
 import MailSettings from './components/MailSettings';
 import ManualComplaint from './components/ManualComplaint';
+import NotificationBell from './components/NotificationBell';
 import UserManagementHome from './components/UserManagementHome';
 import { useAuth } from './contexts/AuthContext';
 import { adminAPI } from './services/api';
 
-const { Content, Sider } = Layout;
+const { Content, Header, Sider } = Layout;
 const { Title } = Typography;
 
 function App() {
@@ -230,6 +231,18 @@ function App() {
           />
         </Sider>
         <Layout>
+          <Header
+            style={{
+              background: '#fff',
+              padding: '0 24px',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              borderBottom: '1px solid #f0f0f0'
+            }}
+          >
+            <NotificationBell />
+          </Header>
           <Routes>
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/" element={<Dashboard />} />
