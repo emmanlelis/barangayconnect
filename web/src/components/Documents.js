@@ -23,7 +23,8 @@ import {
   ReloadOutlined,
   PlusOutlined,
   DeleteOutlined,
-  EditOutlined
+  EditOutlined,
+  SearchOutlined
 } from '@ant-design/icons';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
@@ -122,6 +123,7 @@ const Documents = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingKey, setDeletingKey] = useState('');
+  const [templateSearch, setTemplateSearch] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [activeTemplateKey, setActiveTemplateKey] = useState('');
   const [signatureModalVisible, setSignatureModalVisible] = useState(false);
@@ -143,6 +145,18 @@ const Documents = () => {
   const currentTemplate = useMemo(() => (
     templates.find((item) => item.key === activeTemplateKey) || null
   ), [templates, activeTemplateKey]);
+
+  const filteredTemplates = useMemo(() => {
+    const searchText = templateSearch.trim().toLowerCase();
+    if (!searchText) {
+      return templates;
+    }
+
+    return templates.filter((template) => (
+      [template.name, template.description, template.subjectTemplate]
+        .some((value) => String(value || '').toLowerCase().includes(searchText))
+    ));
+  }, [templates, templateSearch]);
 
   const loadTemplates = useCallback(async () => {
     try {
@@ -617,57 +631,69 @@ const Documents = () => {
                   </Space>
                 )}
               >
+                <Input
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder="Search templates"
+                  value={templateSearch}
+                  onChange={(event) => setTemplateSearch(event.target.value)}
+                  style={{ marginBottom: 12 }}
+                />
                 {templates.length === 0 ? (
                   <Empty description="No templates found" />
+                ) : filteredTemplates.length === 0 ? (
+                  <Empty description="No matching templates" />
                 ) : (
-                  <List
-                    dataSource={templates}
-                    renderItem={(item) => {
-                      const isSelected = !isCreating && activeTemplateKey === item.key;
-                      const isSystemTemplate = ['subpoena', 'certificate_to_file_action'].includes(item.key);
+                  <div style={{ maxHeight: 'calc(100vh - 290px)', minHeight: 220, overflowY: 'auto', paddingRight: 4 }}>
+                    <List
+                      dataSource={filteredTemplates}
+                      renderItem={(item) => {
+                        const isSelected = !isCreating && activeTemplateKey === item.key;
+                        const isSystemTemplate = ['subpoena', 'certificate_to_file_action'].includes(item.key);
 
-                      return (
-                        <List.Item style={{ padding: 0, border: 'none', marginBottom: 8 }}>
-                          <Card
-                            size="small"
-                            hoverable
-                            onClick={() => selectTemplate(item.key)}
-                            style={{
-                              width: '100%',
-                              borderColor: isSelected ? '#1677ff' : undefined,
-                              background: isSelected ? '#e6f4ff' : undefined
-                            }}
-                          >
-                            <Space direction="vertical" style={{ width: '100%' }} size={6}>
-                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                                <Text strong>{item.name}</Text>
-                                {isSystemTemplate && <Tag color="blue">System</Tag>}
-                              </div>
-                              <Text type="secondary" style={{ fontSize: 12 }}>{item.subjectTemplate || 'No subject'}</Text>
-                              <div>
-                                <Popconfirm
-                                  title={isSystemTemplate ? 'Remove customization and restore default?' : 'Delete this template?'}
-                                  onConfirm={() => handleDeleteTemplate(item)}
-                                  okText="Delete"
-                                  cancelText="Cancel"
-                                >
-                                  <Button
-                                    size="small"
-                                    danger
-                                    icon={<DeleteOutlined />}
-                                    loading={deletingKey === item.key}
-                                    onClick={(event) => event.stopPropagation()}
+                        return (
+                          <List.Item style={{ padding: 0, border: 'none', marginBottom: 8 }}>
+                            <Card
+                              size="small"
+                              hoverable
+                              onClick={() => selectTemplate(item.key)}
+                              style={{
+                                width: '100%',
+                                borderColor: isSelected ? '#1677ff' : undefined,
+                                background: isSelected ? '#e6f4ff' : undefined
+                              }}
+                            >
+                              <Space direction="vertical" style={{ width: '100%' }} size={6}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                                  <Text strong>{item.name}</Text>
+                                  {isSystemTemplate && <Tag color="blue">System</Tag>}
+                                </div>
+                                <Text type="secondary" style={{ fontSize: 12 }}>{item.subjectTemplate || 'No subject'}</Text>
+                                <div>
+                                  <Popconfirm
+                                    title={isSystemTemplate ? 'Remove customization and restore default?' : 'Delete this template?'}
+                                    onConfirm={() => handleDeleteTemplate(item)}
+                                    okText="Delete"
+                                    cancelText="Cancel"
                                   >
-                                    {isSystemTemplate ? 'Reset' : 'Delete'}
-                                  </Button>
-                                </Popconfirm>
-                              </div>
-                            </Space>
-                          </Card>
-                        </List.Item>
-                      );
-                    }}
-                  />
+                                    <Button
+                                      size="small"
+                                      danger
+                                      icon={<DeleteOutlined />}
+                                      loading={deletingKey === item.key}
+                                      onClick={(event) => event.stopPropagation()}
+                                    >
+                                      {isSystemTemplate ? 'Reset' : 'Delete'}
+                                    </Button>
+                                  </Popconfirm>
+                                </div>
+                              </Space>
+                            </Card>
+                          </List.Item>
+                        );
+                      }}
+                    />
+                  </div>
                 )}
               </Card>
             </Col>

@@ -108,7 +108,12 @@ const NotificationBell = () => {
       dropdownRender={() => dropdownContent}
     >
       <Badge count={unreadCount} overflowCount={99}>
-        <Button type="text" icon={<BellOutlined />} aria-label="Notifications" />
+        <Button
+          type="text"
+          icon={<BellOutlined style={{ fontSize: 26 }} />}
+          aria-label="Notifications"
+          style={{ width: 52, height: 52 }}
+        />
       </Badge>
     </Dropdown>
   );
