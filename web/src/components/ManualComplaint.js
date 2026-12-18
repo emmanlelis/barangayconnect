@@ -6,6 +6,7 @@ import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { useAuth } from '../contexts/AuthContext';
 import api, { adminAPI } from '../services/api';
+import KPFormsInfoButton from './KPFormsInfoButton';
 import VerifiedBadge from './VerifiedBadge';
 import {
   finishSignatureOverlayDrag,
@@ -2610,8 +2611,9 @@ const ManualComplaint = () => {
                         type="primary"
                         onClick={openSubpoenaGenerationPage}
                       >
-                        Generate Summon
+                        Generate Document
                       </Button>
+                      <KPFormsInfoButton />
                       <Button onClick={handleClearFilledFields}>
                         Home
                       </Button>

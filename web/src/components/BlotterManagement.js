@@ -42,6 +42,7 @@ import {
   getBlotterSentDocuments,
   getSentDocumentRecipientTypes
 } from '../utils/sentDocuments';
+import KPFormsInfoButton from './KPFormsInfoButton';
 import VerifiedBadge from './VerifiedBadge';
 
 const { Title, Text } = Typography;
@@ -2139,8 +2140,9 @@ const BlotterManagement = ({ filterType = 'all' }) => {
               || blotterUpdatedForSummonEmail
             }
           >
-            {selectedLetterTemplate === 'subpoena' ? 'Generate Summon' : 'Generate Document'}
+            Generate Document
           </Button>
+          <KPFormsInfoButton />
           <Text type="secondary">
             Template: {documentTemplates[selectedLetterTemplate]?.name || documentTemplateOptions.find((option) => option.value === selectedLetterTemplate)?.label}
           </Text>
@@ -3319,8 +3321,9 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                         onClick={generateViewSummonDraft}
                         disabled={viewSummonSendLoading}
                       >
-                        Generate Summon
+                        Generate Document
                       </Button>
+                      <KPFormsInfoButton />
                       <Text type="secondary">
                         Template: {documentTemplates.subpoena?.name || 'Default Summon Template'}
                       </Text>
