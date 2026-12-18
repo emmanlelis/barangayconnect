@@ -34,6 +34,7 @@ import {
   moveSignatureOverlayDrag,
   startSignatureOverlayDrag
 } from '../utils/signatureOverlay';
+import { sortDocumentTemplatesByName } from '../utils/documentTemplates';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -166,7 +167,7 @@ const Documents = () => {
         throw new Error('Failed to load templates');
       }
 
-      const nextTemplates = response.data.data?.templates || [];
+      const nextTemplates = sortDocumentTemplatesByName(response.data.data?.templates || []);
       setTemplates(nextTemplates);
 
       if (!isCreating) {

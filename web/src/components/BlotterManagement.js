@@ -33,6 +33,7 @@ import {
     isPangkatReferralDue
 } from '../utils/mediationCounters';
 import {
+  getBlotterFilingPurposeLabel,
   hasRecordedFilingPurpose,
   isKpMediationBlotter as isKpMediationRecord
 } from '../utils/blotterFilingPurpose';
@@ -1980,6 +1981,26 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       },
       sorter: (a, b) => (getDaysSinceFirstMediation(a) ?? Number.MAX_SAFE_INTEGER)
         - (getDaysSinceFirstMediation(b) ?? Number.MAX_SAFE_INTEGER),
+    },
+    {
+      title: 'Filing Purpose',
+      key: 'filingPurpose',
+      width: 170,
+      render: (_, record) => {
+        const label = getBlotterFilingPurposeLabel(record);
+        const color = label === 'KP Mediation'
+          ? 'blue'
+          : label === 'Record Purposes Only'
+            ? 'green'
+            : 'default';
+        return <Tag color={color}>{label}</Tag>;
+      },
+      filters: [
+        { text: 'KP Mediation', value: 'KP Mediation' },
+        { text: 'Record Purposes Only', value: 'Record Purposes Only' },
+        { text: 'Not Recorded', value: 'Not Recorded' }
+      ],
+      onFilter: (value, record) => getBlotterFilingPurposeLabel(record) === value
     },
     {
       title: 'Action',

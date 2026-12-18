@@ -1,4 +1,8 @@
-import { hasRecordedFilingPurpose, isKpMediationBlotter } from './blotterFilingPurpose';
+import {
+  getBlotterFilingPurposeLabel,
+  hasRecordedFilingPurpose,
+  isKpMediationBlotter
+} from './blotterFilingPurpose';
 
 describe('app blotter filing purpose', () => {
   test('treats a legacy false default as unknown until an admin records a choice', () => {
@@ -27,5 +31,17 @@ describe('app blotter filing purpose', () => {
     expect(isKpMediationBlotter({
       sourceComplaint: { isForKpMediation: 'true' }
     })).toBe(true);
+  });
+
+  test('labels KP, record-only, and unrecorded filing purposes', () => {
+    expect(getBlotterFilingPurposeLabel({ isForKpMediation: true })).toBe('KP Mediation');
+    expect(getBlotterFilingPurposeLabel({
+      filingPurposeRecorded: true,
+      isForKpMediation: false
+    })).toBe('Record Purposes Only');
+    expect(getBlotterFilingPurposeLabel({
+      filingPurposeRecorded: false,
+      isForKpMediation: false
+    })).toBe('Not Recorded');
   });
 });
