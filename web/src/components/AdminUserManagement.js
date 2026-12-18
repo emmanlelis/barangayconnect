@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { Card, Typography, Descriptions, Form, Input, Button, message, Row, Col } from 'antd';
-import { UserOutlined, LockOutlined } from '@ant-design/icons';
+import { UserOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { useAuth } from '../contexts/AuthContext';
 import { authAPI } from '../services/api';
 
 const { Title, Text } = Typography;
 
 const AdminUserManagement = () => {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const [form] = Form.useForm();
   const [submitting, setSubmitting] = useState(false);
 
@@ -49,7 +49,14 @@ const AdminUserManagement = () => {
 
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
-          <Card title="Admin Account Details">
+          <Card
+            title="Admin Account Details"
+            extra={
+              <Button danger type="text" icon={<LogoutOutlined />} onClick={logout}>
+                Log out
+              </Button>
+            }
+          >
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="Name">
                 {(user?.firstName || '') + ' ' + (user?.lastName || '')}

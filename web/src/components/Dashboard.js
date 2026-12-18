@@ -3,10 +3,9 @@ import {
     CheckCircleOutlined,
     ClockCircleOutlined,
     ExclamationCircleOutlined,
-    FileTextOutlined,
-    LogoutOutlined
+    FileTextOutlined
 } from '@ant-design/icons';
-import { Button, Card, Col, Layout, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import moment from 'moment';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,16 +19,13 @@ import {
     XAxis,
     YAxis
 } from 'recharts';
-import { useAuth } from '../contexts/AuthContext';
 import { adminAPI } from '../services/api';
 import MonthlyBlotterReport from './MonthlyBlotterReport';
 import VerifiedBadge from './VerifiedBadge';
 
-const { Header, Content } = Layout;
 const { Title } = Typography;
 
 const Dashboard = () => {
-  const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -49,10 +45,6 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleLogout = () => {
-    logout();
   };
 
   const getStatusColor = (status) => {
@@ -244,25 +236,7 @@ const Dashboard = () => {
   ];
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      <Header style={{ background: '#001529', padding: '0 24px' }}>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center' }}>
-          <div className="user-info">
-            <span>Welcome, {user?.firstName} {user?.lastName}</span>
-            <Button 
-              type="primary" 
-              danger 
-              onClick={handleLogout}
-              icon={<LogoutOutlined />}
-            >
-              Logout
-            </Button>
-          </div>
-        </div>
-      </Header>
-      
-      <Layout style={{ padding: '0 24px 24px' }}>
-        <Content style={{ padding: '24px', margin: 0, minHeight: 280, background: '#fff' }}>
+    <div className="dashboard-page">
             <div className="dashboard-header">
               <Title level={2}>Dashboard Overview</Title>
             </div>
@@ -358,9 +332,7 @@ const Dashboard = () => {
                 valueStyle={{ color: '#722ed1' }}
               />
             </Card>
-          </Content>
-        </Layout>
-      </Layout>
+      </div>
     );
 }
 

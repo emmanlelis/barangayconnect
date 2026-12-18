@@ -1,7 +1,7 @@
 import { CalendarOutlined, DashboardOutlined, FileTextOutlined, MailOutlined, UserOutlined } from '@ant-design/icons';
 import { App as AntApp, Badge, Layout, Menu, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import AdminUserManagement from './components/AdminUserManagement';
 import BlotterManagement from './components/BlotterManagement';
 import CalendarSchedule from './components/CalendarSchedule';
@@ -18,8 +18,35 @@ import { adminAPI } from './services/api';
 const { Content, Header, Sider } = Layout;
 const { Title } = Typography;
 
+const getSectionTitle = (pathname) => {
+  const sections = [
+    ['/blotters/closed/record-purpose', 'Record Purposes Only'],
+    ['/blotters/closed/certificate-action', 'Certificate to File Action'],
+    ['/blotters/closed/no-show', 'No Show Blotters'],
+    ['/blotters/closed/resolved', 'Resolved Blotters'],
+    ['/blotters/ongoing/pangkat', 'Pangkat Tagapagkasundo'],
+    ['/blotters/ongoing', 'Ongoing Blotters'],
+    ['/blotters/recently-deleted', 'Recently Deleted Blotters'],
+    ['/blotters/closed', 'Closed Blotters'],
+    ['/blotters/new', 'New App Blotters'],
+    ['/blotters', 'All Blotters'],
+    ['/user-management/verify', 'Verify Accounts'],
+    ['/user-management/verified', 'Verified Accounts'],
+    ['/user-management', 'User Management'],
+    ['/manual-blotter', 'Log a Blotter'],
+    ['/calendar-schedule', 'Calendar Schedule'],
+    ['/documents', 'Documents'],
+    ['/mail-settings', 'Mail Settings'],
+    ['/admin-user-management', 'Admin User Management'],
+  ];
+
+  return sections.find(([path]) => pathname === path || pathname.startsWith(`${path}/`))?.[1] || 'Dashboard';
+};
+
 function App() {
   const { isAuthenticated, isLoading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [openKeys, setOpenKeys] = useState(['blotter-management']);
   const [newAppBlotterCount, setNewAppBlotterCount] = useState(0);
   const [pendingVerificationCount, setPendingVerificationCount] = useState(0);
@@ -70,7 +97,7 @@ function App() {
 
   // Determine which menu items should be open based on current pathname
   useEffect(() => {
-    const path = window.location.pathname;
+    const path = location.pathname;
     const keysToOpen = [];
 
     if (path.startsWith('/blotters')) {
@@ -86,7 +113,13 @@ function App() {
     if (keysToOpen.length > 0) {
       setOpenKeys(keysToOpen);
     }
-  }, [window.location.pathname]);
+  }, [location.pathname]);
+
+  const selectedMenuKey = location.pathname.startsWith('/blotters/ongoing')
+    ? '/blotters/ongoing'
+    : location.pathname.startsWith('/user-management')
+      ? '/user-management'
+      : location.pathname;
 
   if (isLoading) {
     return (
@@ -104,11 +137,12 @@ function App() {
 
   return (
     <AntApp>
-      <Layout style={{ minHeight: '100vh' }}>
+      <Layout className="admin-shell">
         <Sider
+          className="admin-sidebar"
           width={240}
           theme="dark"
-          style={{ height: '100%', borderRight: 0 }}
+          style={{ borderRight: 0 }}
         >
           <div style={{ padding: '18px 16px 14px', display: 'flex', justifyContent: 'center' }}>
             <img
@@ -120,13 +154,7 @@ function App() {
           <Menu
             theme="dark"
             mode="inline"
-            selectedKeys={[
-              location.pathname.startsWith('/blotters/ongoing')
-                ? '/blotters/ongoing'
-                : location.pathname.startsWith('/user-management')
-                  ? '/user-management'
-                  : location.pathname
-            ]}
+            selectedKeys={[selectedMenuKey]}
             openKeys={openKeys}
             onOpenChange={setOpenKeys}
             items={[
@@ -230,54 +258,50 @@ function App() {
               },
             ]}
             onClick={({ key }) => {
-              window.location.pathname = key;
+              navigate(key);
             }}
           />
         </Sider>
-        <Layout>
-          <Header
-            style={{
-              background: '#fff',
-              padding: '0 24px',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              alignItems: 'center',
-              borderBottom: '1px solid #f0f0f0'
-            }}
-          >
+        <Layout className="admin-main-layout">
+          <Header className="admin-topbar">
+            <Title level={4} className="admin-topbar-title">
+              {getSectionTitle(location.pathname)}
+            </Title>
             <NotificationBell />
           </Header>
-          <Routes>
-            <Route path="/login" element={<Navigate to="/" replace />} />
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/blotters" element={<BlotterManagement filterType="all" />} />
-            <Route path="/blotters/new" element={<BlotterManagement filterType="new" />} />
-            <Route path="/blotters/anonymous" element={<Navigate to="/blotters" replace />} />
-            <Route path="/blotters/ongoing" element={<BlotterManagement filterType="ongoing" />} />
-            <Route path="/blotters/ongoing/pangkat" element={<BlotterManagement filterType="lupon" />} />
-            <Route path="/blotters/ongoing/new" element={<Navigate to="/blotters/ongoing" replace />} />
-            <Route path="/blotters/ongoing/no-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
-            <Route path="/blotters/ongoing/2nd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
-            <Route path="/blotters/ongoing/3rd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
-            <Route path="/blotters/closed" element={<BlotterManagement filterType="closed" />} />
-            <Route path="/blotters/closed/no-show" element={<BlotterManagement filterType="no-show" />} />
-            <Route path="/blotters/closed/resolved" element={<BlotterManagement filterType="resolved" />} />
-            <Route path="/blotters/closed/certificate-action" element={<BlotterManagement filterType="certificate-action" />} />
-            <Route path="/blotters/closed/record-purpose" element={<BlotterManagement filterType="record-purpose" />} />
-            <Route path="/blotters/closed/pangkat" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
-            <Route path="/blotters/lupon" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
-            <Route path="/blotters/recently-deleted" element={<BlotterManagement filterType="recently-deleted" />} />
-            <Route path="/user-management" element={<UserManagementHome />} />
-            <Route path="/user-management/verify" element={<UserManagementHome />} />
-            <Route path="/user-management/verified" element={<UserManagementHome />} />
-            <Route path="/verify-users" element={<Navigate to="/user-management" replace />} />
-            <Route path="/manual-blotter" element={<ManualComplaint />} />
-            <Route path="/calendar-schedule" element={<CalendarSchedule />} />
-            <Route path="/documents" element={<Documents />} />
-            <Route path="/mail-settings" element={<MailSettings />} />
-            <Route path="/admin-user-management" element={<AdminUserManagement />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Content className="admin-content">
+            <Routes>
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/blotters" element={<BlotterManagement filterType="all" />} />
+              <Route path="/blotters/new" element={<BlotterManagement filterType="new" />} />
+              <Route path="/blotters/anonymous" element={<Navigate to="/blotters" replace />} />
+              <Route path="/blotters/ongoing" element={<BlotterManagement filterType="ongoing" />} />
+              <Route path="/blotters/ongoing/pangkat" element={<BlotterManagement filterType="lupon" />} />
+              <Route path="/blotters/ongoing/new" element={<Navigate to="/blotters/ongoing" replace />} />
+              <Route path="/blotters/ongoing/no-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
+              <Route path="/blotters/ongoing/2nd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
+              <Route path="/blotters/ongoing/3rd-mediation" element={<Navigate to="/blotters/ongoing" replace />} />
+              <Route path="/blotters/closed" element={<BlotterManagement filterType="closed" />} />
+              <Route path="/blotters/closed/no-show" element={<BlotterManagement filterType="no-show" />} />
+              <Route path="/blotters/closed/resolved" element={<BlotterManagement filterType="resolved" />} />
+              <Route path="/blotters/closed/certificate-action" element={<BlotterManagement filterType="certificate-action" />} />
+              <Route path="/blotters/closed/record-purpose" element={<BlotterManagement filterType="record-purpose" />} />
+              <Route path="/blotters/closed/pangkat" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
+              <Route path="/blotters/lupon" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
+              <Route path="/blotters/recently-deleted" element={<BlotterManagement filterType="recently-deleted" />} />
+              <Route path="/user-management" element={<UserManagementHome />} />
+              <Route path="/user-management/verify" element={<UserManagementHome />} />
+              <Route path="/user-management/verified" element={<UserManagementHome />} />
+              <Route path="/verify-users" element={<Navigate to="/user-management" replace />} />
+              <Route path="/manual-blotter" element={<ManualComplaint />} />
+              <Route path="/calendar-schedule" element={<CalendarSchedule />} />
+              <Route path="/documents" element={<Documents />} />
+              <Route path="/mail-settings" element={<MailSettings />} />
+              <Route path="/admin-user-management" element={<AdminUserManagement />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Content>
         </Layout>
       </Layout>
     </AntApp>

@@ -40,6 +40,72 @@ code {
   background: #001529;
 }
 
+.admin-shell {
+  height: 100vh;
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.admin-sidebar {
+  position: fixed !important;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+}
+
+.admin-main-layout {
+  height: 100vh;
+  min-width: 0;
+  margin-left: 240px;
+}
+
+.admin-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex: 0 0 64px;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+  padding: 0 24px;
+  background: linear-gradient(105deg, #625eff 0%, #7a55ee 55%, #a34ce8 100%);
+  box-shadow: 0 3px 14px rgba(58, 44, 131, 0.2);
+}
+
+.admin-topbar-title.ant-typography {
+  margin: 0;
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.admin-notification-button.ant-btn {
+  color: #fff;
+}
+
+.admin-notification-button.ant-btn:hover,
+.admin-notification-button.ant-btn:focus {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.admin-content {
+  min-height: 0;
+  overflow: auto;
+  background: #f5f6fa;
+}
+
+.dashboard-page {
+  min-height: 100%;
+  padding: 24px;
+  background: #f5f6fa;
+}
+
 .ant-menu-dark {
   background: #001529;
 }
@@ -184,6 +250,14 @@ code {
 @media (max-width: 768px) {
   .ant-layout-header {
     padding: 0 16px;
+  }
+
+  .admin-topbar {
+    padding: 0 16px;
+  }
+
+  .admin-topbar-title.ant-typography {
+    font-size: 16px;
   }
   
   .site-layout-content {

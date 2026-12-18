@@ -136,9 +136,10 @@ const NotificationBell = () => {
       <Badge count={unreadCount} overflowCount={99}>
         <Button
           type="text"
-          icon={<BellOutlined style={{ fontSize: 26 }} />}
+          className="admin-notification-button"
+          icon={<BellOutlined style={{ color: '#fff', fontSize: 24 }} />}
           aria-label="Notifications"
-          style={{ width: 52, height: 52 }}
+          style={{ width: 48, height: 48 }}
         />
       </Badge>
     </Dropdown>
