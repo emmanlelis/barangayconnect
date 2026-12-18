@@ -26,7 +26,10 @@ const {
   resolveFirstMediationScheduledDate
 } = require('../utils/mediationSchedule');
 const { appendBlotterNote } = require('../utils/blotterNotes');
-const { isLegacyFilingPurposeCorrection } = require('../utils/blotterFilingPurpose');
+const {
+  isEligibleForRecordPurposeAction,
+  isLegacyFilingPurposeCorrection
+} = require('../utils/blotterFilingPurpose');
 const {
   resolveDocumentRecipients,
   resolveCertificateRecipients,
@@ -125,13 +128,18 @@ router.get('/', protectAdmin, async (req, res) => {
       } else if (filterType === 'ongoing-3rd') {
         query.status = 'ongoing-3rd';
       } else if (filterType === 'closed') {
-        query.status = { $in: ['no-show', 'resolved', 'certificate-action'] };
+        query.status = { $in: ['no-show', 'resolved', 'certificate-action', 'recorded'] };
       } else if (filterType === 'no-show') {
         query.status = 'no-show';
       } else if (filterType === 'resolved') {
         query.status = 'resolved';
       } else if (filterType === 'certificate-action') {
         query.status = 'certificate-action';
+      } else if (filterType === 'record-purpose') {
+        query.status = 'recorded';
+        query.sourceComplaint = { $exists: true, $ne: null };
+        query.filingPurposeRecorded = true;
+        query.isForKpMediation = false;
       } else if (filterType === 'lupon') {
         query.status = 'lupon';
       }
@@ -450,6 +458,22 @@ router.put('/:id', protectAdmin, async (req, res) => {
       });
     }
 
+    if (status === 'recorded') {
+      if (!isEligibleForRecordPurposeAction(blotter)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Only new app blotters confirmed as record-purpose cases can be recorded'
+        });
+      }
+
+      if (typeof documentation !== 'string' || !documentation.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Documentation is required to record this blotter'
+        });
+      }
+    }
+
     if (defendantAccountNotFound !== undefined && typeof defendantAccountNotFound !== 'boolean') {
       return res.status(400).json({
         success: false,
@@ -766,6 +790,7 @@ router.put('/:id', protectAdmin, async (req, res) => {
         resolved: 'Marked as resolved',
         'no-show': 'Marked as No Show',
         'certificate-action': 'Certificate to File Action',
+        recorded: 'Recorded for Record Purposes',
         lupon: 'Endorsed to Pangkat Tagapagkasundo'
       };
       if (previousStatus !== status) {
@@ -975,7 +1000,7 @@ router.put('/:id', protectAdmin, async (req, res) => {
     blotter.updatedBy = req.admin ? req.admin._id : undefined;
 
     // Track resolution if moving to resolved or closed status
-    if (status === 'resolved' || status === 'no-show' || status === 'certificate-action' || status === 'lupon') {
+    if (status === 'resolved' || status === 'no-show' || status === 'certificate-action' || status === 'recorded' || status === 'lupon') {
       blotter.resolvedAt = new Date();
       if (status === 'resolved' && documentation) {
         blotter.resolution = documentation;

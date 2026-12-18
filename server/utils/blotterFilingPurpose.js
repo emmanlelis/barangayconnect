@@ -7,4 +7,14 @@ const isLegacyFilingPurposeCorrection = ({ blotter, status, requestedPurpose }) 
   && requestedPurpose === (status === 'ongoing')
 );
 
-module.exports = { isLegacyFilingPurposeCorrection };
+const isEligibleForRecordPurposeAction = (blotter) => (
+  blotter?.status === 'new'
+  && Boolean(blotter?.sourceComplaint)
+  && blotter?.filingPurposeRecorded === true
+  && blotter?.isForKpMediation === false
+);
+
+module.exports = {
+  isEligibleForRecordPurposeAction,
+  isLegacyFilingPurposeCorrection
+};

@@ -65,6 +65,7 @@ const Dashboard = () => {
       'no-show': 'red',
       'resolved': 'green',
       'certificate-action': 'purple',
+      'recorded': 'green',
       'lupon': 'cyan'
     };
     return colors[status] || 'default';
@@ -79,6 +80,9 @@ const Dashboard = () => {
     }
     if (status === 'no-show') {
       return 'No Show';
+    }
+    if (status === 'recorded') {
+      return 'Record Purposes Only';
     }
     return status;
   };

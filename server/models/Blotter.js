@@ -134,6 +134,7 @@ const blotterSchema = new mongoose.Schema({
       'no-show',
       'resolved',
       'certificate-action',
+      'recorded',
       'lupon'
     ],
     default: 'new',

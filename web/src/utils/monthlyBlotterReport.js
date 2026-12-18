@@ -41,6 +41,7 @@ const getReportStatusLabel = (status) => {
   if (status === 'lupon') return 'Endorsed to Pangkat Tagapagkasundo';
   if (status === 'no-show') return 'No Show';
   if (status === 'certificate-action') return 'Certificate to File Action';
+  if (status === 'recorded') return 'Record Purposes Only';
   if (status === 'resolved') return 'Resolved';
   if (status === 'new') return 'New';
   return status || 'Not recorded';

@@ -859,6 +859,23 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       ['Member 2', viewBlotter.pangkatMembers?.member2],
       ['Member 3', viewBlotter.pangkatMembers?.member3]
     ].filter(([, name]) => typeof name === 'string' && name.trim());
+    const documentationHistory = viewNotesHistory.length > 0 ? `
+      <section>
+        <h2>Barangay Secretary's Documentation</h2>
+        ${viewNotesHistory.map((note) => {
+          const savedAt = note.savedAt ? moment(note.savedAt) : null;
+          const savedAtLabel = savedAt?.isValid()
+            ? savedAt.format('MMMM DD, YYYY hh:mm A')
+            : 'Saved time not recorded';
+          return `
+            <div class="documentation-note">
+              <strong>${escapeHtml(savedAtLabel)}</strong>
+              <div class="narrative">${escapeHtml(note.content)}</div>
+            </div>
+          `;
+        }).join('')}
+      </section>
+    ` : '';
     const printHtml = `
       <!doctype html>
       <html>
@@ -877,6 +894,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
             dt { font-weight: 600; }
             dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
             .narrative { overflow-wrap: anywhere; white-space: pre-wrap; }
+            .documentation-note { margin: 0 0 14px; }
           </style>
         </head>
         <body>
@@ -898,6 +916,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
               <div class="narrative">${escapeHtml(viewBlotter.description)}</div>
             </section>
           ` : ''}
+          ${documentationHistory}
           ${viewBlotter.dateOfMeeting ? `
             <section>
               <h2>Schedule</h2>
@@ -1047,6 +1066,10 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const isInitialScheduleUpdate = isNewAppSubmission;
   const isOngoingSection = filterType === 'ongoing';
   const isKpMediationBlotter = isKpMediationRecord(selectedBlotter);
+  const isRecordPurposeAppBlotter = isInitialScheduleUpdate
+    && Boolean(selectedBlotter?.sourceComplaint)
+    && hasRecordedFilingPurpose(selectedBlotter)
+    && !isKpMediationBlotter;
   const isLegacyAppFilingPurposeUnknown = isInitialScheduleUpdate
     && Boolean(selectedBlotter?.sourceComplaint)
     && !hasRecordedFilingPurpose(selectedBlotter);
@@ -1055,6 +1078,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const isOngoingRecordVisitUpdate = isOngoingSection
     && !isKpMediationBlotter
     && resolutionStatus === 'ongoing-no-mediation';
+  const isRecordPurposeAction = isRecordPurposeAppBlotter
+    && resolutionStatus === 'recorded';
   const getNextMediationStatus = () => {
     if (selectedBlotter?.status === 'ongoing') {
       return 'ongoing-2nd';
@@ -1643,7 +1668,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       }
     }
 
-    if (isInitialScheduleUpdate) {
+    if (isInitialScheduleUpdate && !isRecordPurposeAction) {
       if (resolutionStatus === 'ongoing' && !selectedDefendant?._id && !defendantAccountResolution) {
         message.warning('Attach a defendant account or select how to proceed without linking one');
         return;
@@ -1826,7 +1851,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       'ongoing-3rd': 'processing',
       'no-show': 'error',
       resolved: 'success',
-      'certificate-action': 'purple'
+      'certificate-action': 'purple',
+      recorded: 'green'
     };
     return colors[status] || 'default';
   };
@@ -1840,7 +1866,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       'ongoing-3rd': 'Ongoing',
       'no-show': 'No Show',
       resolved: 'Resolved',
-      'certificate-action': 'Certificate to File Action'
+      'certificate-action': 'Certificate to File Action',
+      recorded: 'Record Purposes Only'
     };
     return labels[status] || status;
   };
@@ -1851,7 +1878,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       return null;
     }
 
-    const closedStatuses = ['no-show', 'resolved', 'certificate-action', 'lupon'];
+    const closedStatuses = ['no-show', 'resolved', 'certificate-action', 'recorded', 'lupon'];
     const endDate = closedStatuses.includes(record.status)
       ? moment(record.resolvedAt || record.updatedAt || createdAt)
       : moment();
@@ -1940,6 +1967,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         { text: 'No Show', value: 'no-show' },
         { text: 'Resolved', value: 'resolved' },
         { text: 'Certificate to File Action', value: 'certificate-action' },
+        { text: 'Record Purposes Only', value: 'recorded' },
         { text: 'Pangkat Tagapagkasundo', value: 'lupon' },
       ],
       onFilter: (value, record) => value === 'ongoing'
@@ -2045,6 +2073,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       'no-show': 'No Show Blotters',
       resolved: 'Resolved Blotters',
       'certificate-action': 'Certificate to File Action',
+      'record-purpose': 'Record Purposes Only',
       lupon: 'Pangkat Tagapagkasundo',
       'recently-deleted': 'Recently Deleted Blotters'
     };
@@ -2092,6 +2121,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     'no-show',
     'resolved',
     'certificate-action',
+    'record-purpose',
     'lupon'
   ];
   const shouldShowCounters = !hideCountersForFilterTypes.includes(filterType);
@@ -2278,12 +2308,16 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   );
   const documentationSection = (
     <Form.Item
-      label={<Text strong>Documentation / Case Notes</Text>}
+      label={<Text strong>
+        {resolutionStatus === 'recorded' ? "Barangay Secretary's Documentation" : 'Documentation / Case Notes'}
+      </Text>}
       required
     >
       <Input.TextArea
         rows={4}
-        placeholder="Enter staff notes about this case. Notes are saved to Notes History."
+        placeholder={resolutionStatus === 'recorded'
+          ? "Enter the Barangay Secretary's notes for this record."
+          : 'Enter staff notes about this case. Notes are saved to Notes History.'}
         value={documentation}
         disabled={blotterUpdatedForSummonEmail}
         onChange={(e) => setDocumentation(e.target.value)}
@@ -2706,6 +2740,17 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                           <Text>Schedule a Visit</Text>
                         </Radio>
                       </>
+                    ) : !isKpMediationBlotter ? (
+                      <>
+                        <Radio value="ongoing-no-mediation">
+                          <Text>Schedule a Visit</Text>
+                        </Radio>
+                        {isRecordPurposeAppBlotter && (
+                          <Radio value="recorded">
+                            <Text>Record Blotter</Text>
+                          </Radio>
+                        )}
+                      </>
                     ) : (
                       <Radio value={isKpMediationBlotter ? 'ongoing' : 'ongoing-no-mediation'}>
                         <Text>{isKpMediationBlotter ? 'Schedule Mediation' : 'Schedule a Visit'}</Text>
@@ -2802,9 +2847,9 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
               {!isInitialScheduleUpdate && documentationSection}
 
-              {isInitialScheduleUpdate && attachDefendantSection}
+              {isInitialScheduleUpdate && !isRecordPurposeAction && attachDefendantSection}
 
-              {(isInitialScheduleUpdate
+              {(isInitialScheduleUpdate && !isRecordPurposeAction
                 ? resolutionStatus
                 : (isOngoingRecordVisitUpdate || resolutionStatus === getNextMediationStatus())) && (
                 <>
@@ -2959,7 +3004,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 </>
               )}
 
-              {isInitialScheduleUpdate && resolutionStatus && documentGenerationSection}
+              {isInitialScheduleUpdate && resolutionStatus !== 'recorded' && documentGenerationSection}
               {isInitialScheduleUpdate && resolutionStatus && documentationSection}
 
               <Form.Item>
@@ -2986,7 +3031,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         visible={viewModalVisible}
         onCancel={handleViewModalCancel}
         footer={[
-          ...(filterType !== 'recently-deleted' && ['resolved', 'no-show', 'certificate-action'].includes(viewBlotter?.status) ? [
+          ...(filterType !== 'recently-deleted' && ['resolved', 'no-show', 'certificate-action', 'recorded'].includes(viewBlotter?.status) ? [
             <Button key="print" icon={<PrinterOutlined />} onClick={handlePrintBlotter}>
               Print Blotter
             </Button>,
@@ -2996,7 +3041,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
               Resend Certificate
             </Button>,
           ] : []),
-          ...(filterType !== 'recently-deleted' && !['resolved', 'no-show', 'certificate-action'].includes(viewBlotter?.status) ? [
+          ...(filterType !== 'recently-deleted' && !['resolved', 'no-show', 'certificate-action', 'recorded'].includes(viewBlotter?.status) ? [
             <Button key="update" type="primary" icon={<EditOutlined />} onClick={handleUpdateFromView}>
               Update
             </Button>,

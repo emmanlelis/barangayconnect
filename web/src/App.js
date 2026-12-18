@@ -182,6 +182,10 @@ function App() {
                         key: '/blotters/closed/certificate-action',
                         label: 'Certificate to File Action',
                       },
+                      {
+                        key: '/blotters/closed/record-purpose',
+                        label: 'Record Purposes Only',
+                      },
                     ],
                   },
                   {
@@ -259,6 +263,7 @@ function App() {
             <Route path="/blotters/closed/no-show" element={<BlotterManagement filterType="no-show" />} />
             <Route path="/blotters/closed/resolved" element={<BlotterManagement filterType="resolved" />} />
             <Route path="/blotters/closed/certificate-action" element={<BlotterManagement filterType="certificate-action" />} />
+            <Route path="/blotters/closed/record-purpose" element={<BlotterManagement filterType="record-purpose" />} />
             <Route path="/blotters/closed/pangkat" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
             <Route path="/blotters/lupon" element={<Navigate to="/blotters/ongoing/pangkat" replace />} />
             <Route path="/blotters/recently-deleted" element={<BlotterManagement filterType="recently-deleted" />} />
