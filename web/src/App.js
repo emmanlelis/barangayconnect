@@ -1,4 +1,5 @@
 import {
+  BookOutlined,
   CalendarOutlined,
   CheckCircleOutlined,
   DashboardOutlined,
@@ -22,6 +23,7 @@ import BlotterManagement from './components/BlotterManagement';
 import CalendarSchedule from './components/CalendarSchedule';
 import Dashboard from './components/Dashboard';
 import Documents from './components/Documents';
+import KatarungangPambarangay from './components/KatarungangPambarangay';
 import Login from './components/Login';
 import MailSettings from './components/MailSettings';
 import ManualComplaint from './components/ManualComplaint';
@@ -53,6 +55,7 @@ const getSectionHeader = (pathname) => {
     ['/documents', 'Documents', <FileTextOutlined />],
     ['/mail-settings', 'Mail Settings', <MailOutlined />],
     ['/admin-user-management', 'Admin User Management', <UserOutlined />],
+    ['/katarungang-pambarangay', 'Katarungang Pambarangay', <BookOutlined />],
   ];
 
   const section = sections.find(([path]) => pathname === path || pathname.startsWith(`${path}/`));
@@ -275,6 +278,11 @@ function App() {
                 icon: <UserOutlined />,
                 label: 'Admin User Management',
               },
+              {
+                key: '/katarungang-pambarangay',
+                icon: <BookOutlined />,
+                label: 'Katarungang Pambarangay',
+              },
             ]}
             onClick={({ key }) => {
               navigate(key);
@@ -319,6 +327,7 @@ function App() {
               <Route path="/documents" element={<Documents />} />
               <Route path="/mail-settings" element={<MailSettings />} />
               <Route path="/admin-user-management" element={<AdminUserManagement />} />
+              <Route path="/katarungang-pambarangay" element={<KatarungangPambarangay />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Content>
