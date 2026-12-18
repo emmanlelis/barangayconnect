@@ -261,6 +261,19 @@
   color: #ffd2d6 !important;
 }
 
+.login-otp-notice {
+  margin: 0 0 16px;
+  padding: 11px 13px;
+  border: 1px solid rgba(156, 135, 255, 0.32);
+  border-radius: 9px;
+  background: rgba(99, 102, 241, 0.14);
+}
+
+.login-otp-notice .ant-typography {
+  color: #dedcff;
+  font-size: 13px;
+}
+
 .login-setup-notice {
   margin: 0 0 18px;
   border: 1px solid rgba(255, 211, 107, 0.32);

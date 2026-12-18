@@ -11,6 +11,7 @@ const { Text } = Typography;
 const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [otpRequirementNotice, setOtpRequirementNotice] = useState(false);
   const [otpStep, setOtpStep] = useState(false);
   const [setupRequired, setSetupRequired] = useState(false);
   const [verificationId, setVerificationId] = useState('');
@@ -25,6 +26,7 @@ const Login = () => {
   const onFinish = async (values) => {
     setLoading(true);
     setError('');
+    setOtpRequirementNotice(false);
     try {
       const payload = otpStep
         ? {
@@ -49,6 +51,7 @@ const Login = () => {
             setPendingCredentials({ email: values.email, password: values.password });
           }
           setError(result.message || 'Authenticator code is required');
+          setOtpRequirementNotice(true);
         } else {
           setError(result.error || 'Login failed');
         }
@@ -168,6 +171,12 @@ const Login = () => {
                   </div>
                 )}
 
+                {error && (
+                  <div className={otpRequirementNotice ? 'login-otp-notice' : 'login-error'}>
+                    <Text>{error}</Text>
+                  </div>
+                )}
+
                 <Form.Item
                   name="otp"
                   rules={[
@@ -210,6 +219,7 @@ const Login = () => {
                     setAccountLabel('');
                     setPendingCredentials({ email: '', password: '' });
                     setError('');
+                    setOtpRequirementNotice(false);
                   }}
                 >
                   Back to Sign In
@@ -218,7 +228,7 @@ const Login = () => {
             )}
           </Form>
         
-        {error && (
+        {error && !otpStep && (
           <div className="login-error">
             <Text type="danger">{error}</Text>
           </div>
