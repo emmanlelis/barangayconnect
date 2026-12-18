@@ -56,7 +56,11 @@ const Login = () => {
         // Login successful - redirect to dashboard
         console.log('Login successful, redirecting...');
         Modal.destroyAll();
-        navigate('/', { replace: true });
+        const demoSearch = new URLSearchParams(window.location.search)
+          .get('demoMediationAlerts') === 'true'
+          ? '?demoMediationAlerts=true'
+          : '';
+        navigate(`/${demoSearch}`, { replace: true });
       }
     } catch (error) {
       setError('Login failed');
