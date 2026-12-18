@@ -83,13 +83,18 @@ const Login = () => {
             className="login-brand-logo"
           />
           <span className="login-brand-label">WEB ADMIN PORTAL</span>
+          <span className="login-brand-motto">
+            Serving your community, one issue at a time
+          </span>
         </aside>
 
         <Card className="login-card">
           <div className="login-header">
-            <div className="login-mark" aria-hidden="true">
-              <span />
-            </div>
+            <img
+              src="/barangayconnect-logo.png"
+              alt="BarangayConnect"
+              className="login-card-logo"
+            />
             <h1 className="login-title">Welcome back</h1>
             <Text className="login-subtitle">Sign in to access your admin account</Text>
           </div>

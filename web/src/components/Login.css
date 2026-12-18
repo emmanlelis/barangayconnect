@@ -60,13 +60,26 @@
   filter: drop-shadow(0 8px 36px rgba(27, 154, 237, 0.12));
 }
 
+.login-brand-label,
+.login-brand-motto {
+  margin-left: 9.2%;
+}
+
 .login-brand-label {
   display: block;
-  margin-top: 28px;
+  margin-top: 20px;
   color: rgba(231, 235, 255, 0.62);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.24em;
+}
+
+.login-brand-motto {
+  display: block;
+  margin-top: 8px;
+  color: rgba(231, 235, 255, 0.78);
+  font-size: 14px;
+  line-height: 1.5;
 }
 
 .login-card {
@@ -107,22 +120,12 @@
   color: rgba(233, 236, 255, 0.72);
 }
 
-.login-mark {
-  display: grid;
-  width: 42px;
-  height: 42px;
-  margin-bottom: 14px;
-  place-items: center;
-  border-radius: 13px;
-  background: linear-gradient(145deg, #7367ff, #b44be6);
-  box-shadow: 0 8px 24px rgba(131, 92, 255, 0.35);
-}
-
-.login-mark span {
-  width: 11px;
-  height: 11px;
-  background: #fff;
-  transform: rotate(45deg);
+.login-card-logo {
+  display: block;
+  width: min(168px, 70%);
+  height: auto;
+  margin: 0 0 16px;
+  filter: drop-shadow(0 6px 20px rgba(27, 154, 237, 0.1));
 }
 
 .login-title {
