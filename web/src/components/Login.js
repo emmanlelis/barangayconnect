@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Form, Input, Button, Card, Typography, App as AntApp, Modal } from 'antd';
-import { UserOutlined, LockOutlined } from '@ant-design/icons';
+import { LockOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import ForgotPassword from './ForgotPassword';
@@ -76,14 +76,22 @@ const Login = () => {
   return (
     <AntApp>
       <div className="login-container">
+        <aside className="login-brand" aria-label="BarangayConnect Web Admin">
+          <img
+            src="/barangayconnect-logo.png"
+            alt="BarangayConnect"
+            className="login-brand-logo"
+          />
+          <span className="login-brand-label">WEB ADMIN PORTAL</span>
+        </aside>
+
         <Card className="login-card">
           <div className="login-header">
-            <img
-              src="/barangayconnect-logo.png"
-              alt="BarangayConnect Logo"
-              className="login-logo"
-            />
-            <Text type="secondary" className="login-subtitle">Login to manage blotters</Text>
+            <div className="login-mark" aria-hidden="true">
+              <span />
+            </div>
+            <h1 className="login-title">Welcome back</h1>
+            <Text className="login-subtitle">Sign in to access your admin account</Text>
           </div>
           
           <Form
@@ -91,50 +99,51 @@ const Login = () => {
             className="login-form"
             onFinish={onFinish}
             autoComplete="off"
+            layout="vertical"
           >
             {!otpStep && (
               <>
                 <Form.Item
                   name="email"
+                  label="Email address"
                   rules={[
                     { required: true, message: 'Please input your email!' },
                     { type: 'email', message: 'Please input a valid email!' }
                   ]}
                 >
                   <Input 
-                    prefix={<UserOutlined />} 
-                    placeholder="Email" 
+                    placeholder="name@example.com"
                     size="large"
                   />
                 </Form.Item>
 
+                <div className="login-password-heading">
+                  <label htmlFor="login-password">Password</label>
+                  <Button
+                    type="link"
+                    className="login-forgot-button"
+                    onClick={() => setShowForgotPassword(true)}
+                  >
+                    Forgot password?
+                  </Button>
+                </div>
                 <Form.Item
                   name="password"
                   rules={[{ required: true, message: 'Please input your password!' }]}
                 >
                   <Input.Password 
-                    prefix={<LockOutlined />} 
-                    placeholder="Password" 
+                    id="login-password"
+                    placeholder="Enter your password"
                     size="large"
                   />
                 </Form.Item>
-
-                <div style={{ textAlign: 'right', marginBottom: 12 }}>
-                  <Button 
-                    type="link" 
-                    onClick={() => setShowForgotPassword(true)}
-                    style={{ padding: 0 }}
-                  >
-                    Forgot password?
-                  </Button>
-                </div>
               </>
             )}
 
             {otpStep && (
               <>
                 {setupRequired && (
-                  <div style={{ marginBottom: 12, padding: 12, backgroundColor: '#fffbe6', border: '1px solid #ffe58f', borderRadius: 6 }}>
+                  <div className="login-setup-notice">
                     <Text strong>Authenticator Setup Required</Text>
                     <div style={{ marginTop: 8 }}>
                       <Text type="secondary">1. Add this account to your authenticator app.</Text>
@@ -179,7 +188,7 @@ const Login = () => {
                 loading={loading}
                 block
               >
-                {otpStep ? 'Verify Authenticator Code' : 'Sign In'}
+                {otpStep ? 'Verify Authenticator Code' : 'Sign in to Dashboard'}
               </Button>
             </Form.Item>
 
@@ -205,15 +214,13 @@ const Login = () => {
           </Form>
         
         {error && (
-          <div style={{ marginTop: 16, padding: 12, backgroundColor: '#fff2f0', border: '1px solid #ffccc7', borderRadius: 4 }}>
+          <div className="login-error">
             <Text type="danger">{error}</Text>
           </div>
         )}
         
         <div className="login-footer">
-          <Text type="secondary">
-            For barangay officials only
-          </Text>
+          <Text>For barangay officials only</Text>
         </div>
         </Card>
       </div>
