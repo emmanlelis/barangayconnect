@@ -284,7 +284,7 @@ const blotterSchema = new mongoose.Schema({
   },
   defendantAccountResolution: {
     type: String,
-    enum: ['no-matching-account', 'complainant-supplied-info'],
+    enum: ['no-matching-account', 'complainant-supplied-info', 'manually-entered'],
     default: null
   },
   createdBy: {

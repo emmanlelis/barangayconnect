@@ -420,6 +420,12 @@ router.put('/:id', protectAdmin, async (req, res) => {
       defendantId,
       defendantAccountNotFound,
       defendantAccountResolution,
+      manualDefendantEntry,
+      defendantFirstName,
+      defendantLastName,
+      defendantAddress,
+      defendantPhoneNumber,
+      defendantRelationship,
       subpoenaEnabled,
       documentType,
       subpoenaSubject,
@@ -480,6 +486,12 @@ router.put('/:id', protectAdmin, async (req, res) => {
         message: 'Defendant account status must be a boolean'
       });
     }
+    if (manualDefendantEntry !== undefined && typeof manualDefendantEntry !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        message: 'Manual defendant entry indicator must be a boolean'
+      });
+    }
     if (isForKpMediation !== undefined && typeof isForKpMediation !== 'boolean') {
       return res.status(400).json({
         success: false,
@@ -488,7 +500,8 @@ router.put('/:id', protectAdmin, async (req, res) => {
     }
     const validDefendantAccountResolutions = [
       'no-matching-account',
-      'complainant-supplied-info'
+      'complainant-supplied-info',
+      'manually-entered'
     ];
     if (
       defendantAccountResolution !== undefined
@@ -565,6 +578,56 @@ router.put('/:id', protectAdmin, async (req, res) => {
     const selectedAccountResolution = defendantAccountResolution
       || (defendantAccountNotFound === true ? 'no-matching-account' : null);
     const hasConfirmedNoLinkedDefendant = validDefendantAccountResolutions.includes(selectedAccountResolution);
+    const manualDefendantDetails = {
+      firstName: typeof defendantFirstName === 'string' ? defendantFirstName.trim() : '',
+      lastName: typeof defendantLastName === 'string' ? defendantLastName.trim() : '',
+      address: typeof defendantAddress === 'string' ? defendantAddress.trim() : '',
+      phoneNumber: typeof defendantPhoneNumber === 'string' ? defendantPhoneNumber.trim() : '',
+      relationship: typeof defendantRelationship === 'string' ? defendantRelationship.trim() : ''
+    };
+    if (manualDefendantEntry === true) {
+      if (
+        blotter.status !== 'new'
+        || !blotter.isForKpMediation
+        || status !== 'ongoing'
+        || Boolean(defendantId)
+        || Boolean(blotter.defendantUser)
+        || selectedAccountResolution !== 'manually-entered'
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Manual defendant details can only be saved for a new mediation blotter without an attached account'
+        });
+      }
+      if (
+        !manualDefendantDetails.firstName
+        || !manualDefendantDetails.lastName
+        || !manualDefendantDetails.address
+        || !manualDefendantDetails.relationship
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Enter the defendant’s first name, last name, address, and relationship'
+        });
+      }
+      if (
+        manualDefendantDetails.firstName.length > 100
+        || manualDefendantDetails.lastName.length > 100
+        || manualDefendantDetails.address.length > 500
+        || manualDefendantDetails.phoneNumber.length > 40
+        || manualDefendantDetails.relationship.length > 150
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'One or more defendant details exceed the allowed length'
+        });
+      }
+    } else if (selectedAccountResolution === 'manually-entered') {
+      return res.status(400).json({
+        success: false,
+        message: 'Select manual defendant entry and provide the defendant details'
+      });
+    }
     if (
       hasConfirmedNoLinkedDefendant
       && (
@@ -577,7 +640,7 @@ router.put('/:id', protectAdmin, async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message: 'No matching defendant account can only be confirmed for a new mediation blotter without an attached account'
+        message: 'A defendant account resolution can only be selected for a new mediation blotter without an attached account'
       });
     }
 
@@ -893,7 +956,37 @@ router.put('/:id', protectAdmin, async (req, res) => {
     } else if (hasConfirmedNoLinkedDefendant) {
       blotter.defendantAccountResolution = selectedAccountResolution;
       blotter.defendantAccountNotFound = selectedAccountResolution === 'no-matching-account';
-      if (previousDefendantAccountResolution !== selectedAccountResolution) {
+      if (manualDefendantEntry === true) {
+        const manualDefendantName = `${manualDefendantDetails.firstName} ${manualDefendantDetails.lastName}`;
+        const manualDetailsChanged = (
+          blotter.respondentFirstName !== manualDefendantDetails.firstName
+          || blotter.respondentLastName !== manualDefendantDetails.lastName
+          || blotter.respondentAddress !== manualDefendantDetails.address
+          || blotter.respondentContactNumber !== manualDefendantDetails.phoneNumber
+          || blotter.respondentRelationship !== manualDefendantDetails.relationship
+        );
+        blotter.respondent = manualDefendantName;
+        blotter.respondentName = manualDefendantName;
+        blotter.respondentFirstName = manualDefendantDetails.firstName;
+        blotter.respondentLastName = manualDefendantDetails.lastName;
+        blotter.respondentAddress = manualDefendantDetails.address;
+        blotter.respondentContactNumber = manualDefendantDetails.phoneNumber;
+        blotter.respondentRelationship = manualDefendantDetails.relationship;
+        blotter.respondentIdentificationDescription = '';
+        blotter.isDefendantManuallyEntered = true;
+        blotter.isDefendantIdentityUnknown = false;
+        if (previousDefendantAccountResolution !== selectedAccountResolution || manualDetailsChanged) {
+          blotter.activityHistory.push({
+            action: previousDefendantAccountResolution === selectedAccountResolution
+              ? 'Manual defendant information updated'
+              : 'Defendant information entered manually',
+            status: blotter.status,
+            details: 'Defendant details were recorded without linking an account.',
+            actorName,
+            createdAt: new Date()
+          });
+        }
+      } else if (previousDefendantAccountResolution !== selectedAccountResolution) {
         const isNoMatch = selectedAccountResolution === 'no-matching-account';
         blotter.activityHistory.push({
           action: isNoMatch
@@ -906,6 +999,10 @@ router.put('/:id', protectAdmin, async (req, res) => {
           actorName,
           createdAt: new Date()
         });
+      }
+      if (manualDefendantEntry !== true) {
+        blotter.isDefendantManuallyEntered = false;
+        blotter.isDefendantIdentityUnknown = false;
       }
     }
 

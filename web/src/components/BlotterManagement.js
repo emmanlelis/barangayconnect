@@ -148,7 +148,14 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const [blotters, setBlotters] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filteredBlotters, setFilteredBlotters] = useState([]);
-  const [searchText, setSearchText] = useState('');
+  const [searchTextByFilter, setSearchTextByFilter] = useState({});
+  const searchText = searchTextByFilter[filterType] || '';
+  const setSearchText = useCallback((value) => {
+    setSearchTextByFilter((currentSearchText) => ({
+      ...currentSearchText,
+      [filterType]: value
+    }));
+  }, [filterType]);
   const [selectedDateRange, setSelectedDateRange] = useState(null);
   const [pangkatBlotterCount, setPangkatBlotterCount] = useState(0);
   const [ongoingBlotterCount, setOngoingBlotterCount] = useState(0);
@@ -213,6 +220,14 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const defendantSearchRequestIdRef = useRef(0);
   const [selectedDefendant, setSelectedDefendant] = useState(null);
   const [defendantAccountResolution, setDefendantAccountResolution] = useState(null);
+  const [isManualDefendantEntry, setIsManualDefendantEntry] = useState(false);
+  const [manualDefendantInfo, setManualDefendantInfo] = useState({
+    firstName: '',
+    lastName: '',
+    address: '',
+    phoneNumber: '',
+    relationship: ''
+  });
   const [subpoenaSubject, setSubpoenaSubject] = useState('');
   const [subpoenaBody, setSubpoenaBody] = useState('');
   const [complainantEmail, setComplainantEmail] = useState('');
@@ -323,7 +338,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
   useEffect(() => {
     filterBlotters();
-  }, [searchText, selectedDateRange, blotters]);
+  }, [filterType, searchText, selectedDateRange, blotters]);
 
   const loadBlotters = async () => {
     try {
@@ -1046,6 +1061,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     const defaultTemplateKey = documentTemplateOptions.find((option) => option.value === 'subpoena')?.value
       || documentTemplateOptions[0]?.value
       || 'subpoena';
+    const hasManualDefendant = record?.defendantAccountResolution === 'manually-entered'
+      || record?.isDefendantManuallyEntered === true;
     setSelectedBlotter(record);
     setResolutionStatus(null);
     setDocumentation('');
@@ -1060,8 +1077,17 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     setDefendantSearchQuery('');
     setDefendantSearchPerformed(false);
     setSelectedDefendant(record?.defendantUser || null);
+    setIsManualDefendantEntry(hasManualDefendant);
+    setManualDefendantInfo({
+      firstName: record?.respondentFirstName || '',
+      lastName: record?.respondentLastName || '',
+      address: record?.respondentAddress || '',
+      phoneNumber: record?.respondentContactNumber || '',
+      relationship: record?.respondentRelationship || ''
+    });
     setDefendantAccountResolution(
       record?.defendantAccountResolution
+      || (hasManualDefendant ? 'manually-entered' : null)
       || (record?.defendantAccountNotFound ? 'no-matching-account' : null)
     );
     setSubpoenaSubject(record?.subpoena?.subject || '');
@@ -1217,7 +1243,51 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       setSelectedDefendant(match);
       setDefendantEmail(match.email || '');
       setDefendantAccountResolution(null);
+      setIsManualDefendantEntry(false);
+      setManualDefendantInfo({
+        firstName: '',
+        lastName: '',
+        address: '',
+        phoneNumber: '',
+        relationship: ''
+      });
     }
+  };
+
+  const handleEnterManualDefendant = () => {
+    defendantSearchRequestIdRef.current += 1;
+    setDefendantSearchLoading(false);
+    setDefendantOptions([]);
+    setDefendantSearchQuery('');
+    setDefendantSearchPerformed(false);
+    setSelectedDefendant(null);
+    setDefendantEmail('');
+    setDefendantAccountResolution('manually-entered');
+    setIsManualDefendantEntry(true);
+    setManualDefendantInfo({
+      firstName: '',
+      lastName: '',
+      address: '',
+      phoneNumber: '',
+      relationship: ''
+    });
+  };
+
+  const handleReturnToDefendantSearch = () => {
+    defendantSearchRequestIdRef.current += 1;
+    setDefendantSearchLoading(false);
+    setDefendantOptions([]);
+    setDefendantSearchQuery('');
+    setDefendantSearchPerformed(false);
+    setDefendantAccountResolution(null);
+    setIsManualDefendantEntry(false);
+    setManualDefendantInfo({
+      firstName: '',
+      lastName: '',
+      address: '',
+      phoneNumber: '',
+      relationship: ''
+    });
   };
 
   const createDocumentDraft = ({
@@ -1697,6 +1767,19 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         message.warning('Attach a defendant account or select how to proceed without linking one');
         return;
       }
+      if (
+        resolutionStatus === 'ongoing'
+        && isManualDefendantEntry
+        && [
+          manualDefendantInfo.firstName,
+          manualDefendantInfo.lastName,
+          manualDefendantInfo.address,
+          manualDefendantInfo.relationship
+        ].some((value) => !value.trim())
+      ) {
+        message.warning('Enter the defendant’s first name, last name, address, and relationship.');
+        return;
+      }
 
       if (!mediationDate || !mediationTime) {
         message.warning('Please schedule date and time before updating this blotter');
@@ -1763,6 +1846,14 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         updateData.defendantId = selectedDefendant?._id;
         if (!selectedDefendant?._id) {
           updateData.defendantAccountResolution = defendantAccountResolution;
+          if (isManualDefendantEntry) {
+            updateData.manualDefendantEntry = true;
+            updateData.defendantFirstName = manualDefendantInfo.firstName.trim();
+            updateData.defendantLastName = manualDefendantInfo.lastName.trim();
+            updateData.defendantAddress = manualDefendantInfo.address.trim();
+            updateData.defendantPhoneNumber = manualDefendantInfo.phoneNumber.trim();
+            updateData.defendantRelationship = manualDefendantInfo.relationship.trim();
+          }
         }
         if (selectedLetterTemplate === 'subpoena' && subpoenaSubject.trim() && subpoenaBody.trim()) {
           updateData.defendantEmail = defendantEmail.trim() || undefined;
@@ -1833,6 +1924,15 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     setDefendantSearchPerformed(false);
     setDefendantSearchLoading(false);
     setSelectedDefendant(null);
+    setIsManualDefendantEntry(false);
+    setManualDefendantInfo({
+      firstName: '',
+      lastName: '',
+      address: '',
+      phoneNumber: '',
+      relationship: ''
+    });
+    setDefendantAccountResolution(null);
     setSubpoenaSubject('');
     setSubpoenaBody('');
     setComplainantEmail('');
@@ -2378,104 +2478,203 @@ const BlotterManagement = ({ filterType = 'all' }) => {
         message="Please match the information you've searched from the supplied information of the complainant to make sure we are attaching the correct Respondent/Defendant."
         style={{ marginBottom: 12 }}
       />
-      <Form.Item
-        label={<Text strong>Search Defendant</Text>}
-        required
-        help="Enter at least 2 characters, then press Enter or click Search to view matching accounts."
-      >
-        <Input.Search
-          allowClear
-          enterButton="Search"
-          disabled={blotterUpdatedForSummonEmail}
-          loading={defendantSearchLoading}
-          placeholder="Search by name, email, or phone number"
-          value={defendantSearchQuery}
-          onChange={(event) => {
-            defendantSearchRequestIdRef.current += 1;
-            setDefendantSearchQuery(event.target.value);
-            setDefendantOptions([]);
-            setDefendantSearchPerformed(false);
-            setDefendantSearchLoading(false);
-            setDefendantAccountResolution(null);
-          }}
-          onSearch={handleDefendantSearch}
-        />
-      </Form.Item>
-      {defendantSearchPerformed && !defendantSearchLoading && (
-        defendantOptions.length > 0 ? (
-          <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 4, marginBottom: 12 }}>
-            <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
-              {defendantOptions.length} matching account{defendantOptions.length === 1 ? '' : 's'}
-            </Text>
-            {defendantOptions.map((user) => {
-              const isAttached = selectedDefendant?._id === user._id;
-              const name = [user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ')
-                || getUserDisplayName(user)
-                || 'Unnamed account';
-              const accountDetails = [
-                ['Address', formatAddress(user.address) || 'Not provided'],
-                ['Email address', user.email || 'Not provided'],
-                ['Phone number', user.phoneNumber || 'Not provided']
-              ];
-
-              return (
-                <Card key={user._id} size="small" style={{ marginBottom: 8 }}>
-                  <Row gutter={[12, 8]} align="middle">
-                    <Col xs={24} md={18}>
-                      <Text strong>{name}</Text>
-                      <VerifiedBadge user={user} />
-                      <Row gutter={[12, 8]} style={{ marginTop: 8 }}>
-                        {accountDetails.map(([label, value]) => (
-                          <Col xs={24} sm={12} key={label}>
-                            <Text type="secondary" style={{ display: 'block' }}>{label}</Text>
-                            <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
-                              {value}
-                            </Text>
-                          </Col>
-                        ))}
-                      </Row>
-                    </Col>
-                    <Col xs={24} md={6}>
-                      <Button
-                        type={isAttached ? 'default' : 'primary'}
-                        block
-                        disabled={isAttached || blotterUpdatedForSummonEmail}
-                        onClick={() => handleSelectDefendant(user._id)}
-                      >
-                        {isAttached ? 'Attached' : 'Attach Account'}
-                      </Button>
-                    </Col>
-                  </Row>
-                </Card>
-              );
-            })}
-          </div>
-        ) : (
-          <Empty description="No matching accounts found" style={{ margin: '16px 0' }} />
-        )
-      )}
-      {(defendantSearchPerformed || defendantAccountResolution)
-        && !selectedDefendant
-        && !selectedBlotter?.defendantUser && (
-          <Card size="small" style={{ marginBottom: 12, backgroundColor: '#fafafa' }}>
-            <Radio.Group
-              value={defendantAccountResolution || undefined}
+      {isManualDefendantEntry ? (
+        <Card
+          size="small"
+          style={{ marginBottom: 12, backgroundColor: '#f6ffed', borderColor: '#b7eb8f' }}
+          title="Enter Defendant Information"
+          extra={(
+            <Button
+              htmlType="button"
+              size="small"
               disabled={blotterUpdatedForSummonEmail}
-              onChange={(event) => setDefendantAccountResolution(event.target.value)}
+              onClick={handleReturnToDefendantSearch}
             >
-              <Space direction="vertical">
-                <Radio value="no-matching-account">No matching account found</Radio>
-                <Text type="secondary" style={{ marginLeft: 24 }}>
-                  Continue without linking a defendant account. The complainant-supplied respondent details remain on the blotter.
+              Search for an account instead
+            </Button>
+          )}
+        >
+          <Row gutter={[16, 0]}>
+            <Col xs={24} sm={12}>
+              <Form.Item label="First Name" required>
+                <Input
+                  maxLength={100}
+                  value={manualDefendantInfo.firstName}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setManualDefendantInfo((currentInfo) => ({
+                    ...currentInfo,
+                    firstName: event.target.value
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item label="Last Name" required>
+                <Input
+                  maxLength={100}
+                  value={manualDefendantInfo.lastName}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setManualDefendantInfo((currentInfo) => ({
+                    ...currentInfo,
+                    lastName: event.target.value
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col span={24}>
+              <Form.Item label="Address" required>
+                <Input.TextArea
+                  rows={2}
+                  maxLength={500}
+                  value={manualDefendantInfo.address}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setManualDefendantInfo((currentInfo) => ({
+                    ...currentInfo,
+                    address: event.target.value
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item label="Contact Number (optional)">
+                <Input
+                  type="tel"
+                  maxLength={40}
+                  value={manualDefendantInfo.phoneNumber}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setManualDefendantInfo((currentInfo) => ({
+                    ...currentInfo,
+                    phoneNumber: event.target.value
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12}>
+              <Form.Item label="Relationship" required>
+                <Input
+                  maxLength={150}
+                  value={manualDefendantInfo.relationship}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setManualDefendantInfo((currentInfo) => ({
+                    ...currentInfo,
+                    relationship: event.target.value
+                  }))}
+                />
+              </Form.Item>
+            </Col>
+          </Row>
+        </Card>
+      ) : (
+        <>
+          <Form.Item
+            label={<Text strong>Search Defendant</Text>}
+            required
+            help="Enter at least 2 characters, then press Enter or click Search to view matching accounts."
+          >
+            <Input.Search
+              allowClear
+              enterButton="Search"
+              disabled={blotterUpdatedForSummonEmail}
+              loading={defendantSearchLoading}
+              placeholder="Search by name, email, or phone number"
+              value={defendantSearchQuery}
+              onChange={(event) => {
+                defendantSearchRequestIdRef.current += 1;
+                setDefendantSearchQuery(event.target.value);
+                setDefendantOptions([]);
+                setDefendantSearchPerformed(false);
+                setDefendantSearchLoading(false);
+                setDefendantAccountResolution(null);
+              }}
+              onSearch={handleDefendantSearch}
+            />
+          </Form.Item>
+          {defendantSearchPerformed && !defendantSearchLoading && (
+            defendantOptions.length > 0 ? (
+              <div style={{ maxHeight: 360, overflowY: 'auto', paddingRight: 4, marginBottom: 12 }}>
+                <Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
+                  {defendantOptions.length} matching account{defendantOptions.length === 1 ? '' : 's'}
                 </Text>
-                <Radio value="complainant-supplied-info">Use the information supplied by the Complainant</Radio>
-                <Text type="secondary" style={{ marginLeft: 24 }}>
-                  Use the submitted respondent name, address, contact, and email without linking or sending a defendant-account notification.
-                </Text>
-              </Space>
-            </Radio.Group>
-          </Card>
-        )}
+                {defendantOptions.map((user) => {
+                  const isAttached = selectedDefendant?._id === user._id;
+                  const name = [user.firstName, user.middleName, user.lastName].filter(Boolean).join(' ')
+                    || getUserDisplayName(user)
+                    || 'Unnamed account';
+                  const accountDetails = [
+                    ['Address', formatAddress(user.address) || 'Not provided'],
+                    ['Email address', user.email || 'Not provided'],
+                    ['Phone number', user.phoneNumber || 'Not provided']
+                  ];
+
+                  return (
+                    <Card key={user._id} size="small" style={{ marginBottom: 8 }}>
+                      <Row gutter={[12, 8]} align="middle">
+                        <Col xs={24} md={18}>
+                          <Text strong>{name}</Text>
+                          <VerifiedBadge user={user} />
+                          <Row gutter={[12, 8]} style={{ marginTop: 8 }}>
+                            {accountDetails.map(([label, value]) => (
+                              <Col xs={24} sm={12} key={label}>
+                                <Text type="secondary" style={{ display: 'block' }}>{label}</Text>
+                                <Text style={{ display: 'block', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                                  {value}
+                                </Text>
+                              </Col>
+                            ))}
+                          </Row>
+                        </Col>
+                        <Col xs={24} md={6}>
+                          <Button
+                            type={isAttached ? 'default' : 'primary'}
+                            block
+                            disabled={isAttached || blotterUpdatedForSummonEmail}
+                            onClick={() => handleSelectDefendant(user._id)}
+                          >
+                            {isAttached ? 'Attached' : 'Attach Account'}
+                          </Button>
+                        </Col>
+                      </Row>
+                    </Card>
+                  );
+                })}
+              </div>
+            ) : (
+              <Empty description="No matching accounts found" style={{ margin: '16px 0' }} />
+            )
+          )}
+          {(defendantSearchPerformed || defendantAccountResolution)
+            && !selectedDefendant
+            && !selectedBlotter?.defendantUser && (
+              <Card size="small" style={{ marginBottom: 12, backgroundColor: '#fafafa' }}>
+                <Radio.Group
+                  value={defendantAccountResolution || undefined}
+                  disabled={blotterUpdatedForSummonEmail}
+                  onChange={(event) => setDefendantAccountResolution(event.target.value)}
+                >
+                  <Space direction="vertical">
+                    <Radio value="no-matching-account">No matching account found</Radio>
+                    <Text type="secondary" style={{ marginLeft: 24 }}>
+                      Continue without linking a defendant account. The complainant-supplied respondent details remain on the blotter.
+                    </Text>
+                    <Radio value="complainant-supplied-info">Use the information supplied by the Complainant</Radio>
+                    <Text type="secondary" style={{ marginLeft: 24 }}>
+                      Use the submitted respondent name, address, contact, and email without linking or sending a defendant-account notification.
+                    </Text>
+                  </Space>
+                </Radio.Group>
+              </Card>
+            )}
+          <Divider plain>Or</Divider>
+          <Button
+            htmlType="button"
+            block
+            disabled={blotterUpdatedForSummonEmail}
+            onClick={handleEnterManualDefendant}
+          >
+            No account found? Enter Defendant Information manually
+          </Button>
+        </>
+      )}
       {selectedDefendant && (
         <Card
           size="small"
