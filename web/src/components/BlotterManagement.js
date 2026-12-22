@@ -1013,6 +1013,35 @@ const BlotterManagement = ({ filterType = 'all' }) => {
     return resourceType === 'video' || /mp4|mov|webm|m4v|avi|mkv/i.test(format);
   };
 
+  const saveBlotterUpdate = async (blotterId, updateData) => {
+    const response = await adminAPI.updateBlotterStatus(blotterId, updateData);
+    const updatedBlotter = response.data?.data?.blotter;
+    if (!response.data?.success || !updatedBlotter) {
+      throw new Error(response.data?.message || 'The updated blotter was not returned by the server.');
+    }
+
+    setBlotters((currentBlotters) => currentBlotters.map((blotter) => (
+      String(blotter._id) === String(updatedBlotter._id)
+        ? {
+            ...blotter,
+            ...updatedBlotter,
+            attachments: getBlotterAttachments(updatedBlotter, blotter)
+          }
+        : blotter
+    )));
+    setViewBlotter((currentBlotter) => (
+      currentBlotter && String(currentBlotter._id) === String(updatedBlotter._id)
+        ? {
+            ...currentBlotter,
+            ...updatedBlotter,
+            attachments: getBlotterAttachments(updatedBlotter, currentBlotter)
+          }
+        : currentBlotter
+    ));
+
+    return response;
+  };
+
   const handleUpdateClick = (record) => {
     const defaultTemplateKey = documentTemplateOptions.find((option) => option.value === 'subpoena')?.value
       || documentTemplateOptions[0]?.value
@@ -1742,7 +1771,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
 
       if (shouldSendSummonEmail) {
         if (!blotterUpdatedForSummonEmail) {
-          await adminAPI.updateBlotterStatus(selectedBlotter._id, updateData);
+          await saveBlotterUpdate(selectedBlotter._id, updateData);
           blotterWasSaved = true;
           setBlotterUpdatedForSummonEmail(true);
         }
@@ -1762,7 +1791,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
           message.success(`Blotter updated and summon sent to ${defendantEmail.trim()}`);
         }
       } else {
-        await adminAPI.updateBlotterStatus(selectedBlotter._id, updateData);
+        await saveBlotterUpdate(selectedBlotter._id, updateData);
         message.success('Blotter status updated successfully');
       }
       setUpdateModalVisible(false);
@@ -3699,8 +3728,8 @@ const BlotterManagement = ({ filterType = 'all' }) => {
               </Col>
             </Row>
 
-            <Card size="small" title="Notes & Activity Trail" style={{ marginBottom: 24 }}>
-              <Text strong>Notes History</Text>
+            <Card size="small" title="Case Documentation & Activity Trail" style={{ marginBottom: 24 }}>
+              <Text strong>Barangay Secretary's Documentation</Text>
               {viewNotesHistory.length > 0 ? (
                 <Space direction="vertical" size={12} style={{ marginTop: 12, width: '100%' }}>
                   {viewNotesHistory.map((note, index) => {
@@ -3721,7 +3750,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                 </Space>
               ) : (
                 <Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-                  No notes saved yet.
+                  No documentation saved yet.
                 </Text>
               )}
               <Divider />
