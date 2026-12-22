@@ -1111,6 +1111,67 @@ router.get('/admin/me', protectAdmin, async (req, res) => {
   }
 });
 
+// @desc    Update the current admin's name and contact number
+// @route   PUT /api/auth/admin/profile
+// @access  Private (Admin)
+router.put('/admin/profile', protectAdmin, [
+  body('firstName').trim().notEmpty().withMessage('First name is required').isLength({ max: 50 }).withMessage('First name cannot exceed 50 characters'),
+  body('lastName').trim().notEmpty().withMessage('Last name is required').isLength({ max: 50 }).withMessage('Last name cannot exceed 50 characters'),
+  body('phoneNumber').trim().notEmpty().withMessage('Contact number is required').isLength({ max: 40 }).withMessage('Contact number cannot exceed 40 characters'),
+  body('currentPassword').notEmpty().withMessage('Current password is required')
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Validation failed',
+        errors: errors.array()
+      });
+    }
+
+    const { firstName, lastName, phoneNumber, currentPassword } = req.body;
+    const admin = await Admin.findById(req.admin._id).select('+password');
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: 'Admin not found'
+      });
+    }
+
+    if (!(await admin.matchPassword(currentPassword))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password is incorrect'
+      });
+    }
+
+    admin.firstName = firstName;
+    admin.lastName = lastName;
+    admin.phoneNumber = phoneNumber;
+    await admin.save();
+
+    res.json({
+      success: true,
+      message: 'Admin account details updated successfully',
+      data: {
+        admin: {
+          id: admin._id,
+          firstName: admin.firstName,
+          lastName: admin.lastName,
+          phoneNumber: admin.phoneNumber
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Update admin profile error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while updating admin account details'
+    });
+  }
+});
+
 // @desc    Change current admin password
 // @route   PUT /api/auth/admin/change-password
 // @access  Private (Admin)

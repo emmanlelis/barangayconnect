@@ -170,6 +170,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
   const [viewSummonBody, setViewSummonBody] = useState('');
   const [viewSummonRecipientEmail, setViewSummonRecipientEmail] = useState('');
   const [viewSummonSendLoading, setViewSummonSendLoading] = useState(false);
+  const [viewSummonGeneratorVisible, setViewSummonGeneratorVisible] = useState(false);
   const [residentDetailsVisible, setResidentDetailsVisible] = useState(false);
   const [residentDetailsLoading, setResidentDetailsLoading] = useState(false);
   const [residentDetailsError, setResidentDetailsError] = useState('');
@@ -500,6 +501,7 @@ const BlotterManagement = ({ filterType = 'all' }) => {
       setViewBlotter(record);
       setViewSummonSubject(record?.subpoena?.subject || '');
       setViewSummonBody(record?.subpoena?.body || '');
+      setViewSummonGeneratorVisible(false);
       setViewSummonRecipientEmail(
         record?.defendantUser?.email
         || record?.respondentEmail
@@ -3538,7 +3540,16 @@ const BlotterManagement = ({ filterType = 'all' }) => {
             {filterType === 'ongoing' && (
               <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
                 <Col span={24}>
-                  <Card size="small" title="Summon Document Generator">
+                  {viewSummonGeneratorVisible ? (
+                    <Card
+                      size="small"
+                      title="Summon Document Generator"
+                      extra={(
+                        <Button size="small" onClick={() => setViewSummonGeneratorVisible(false)}>
+                          Hide Document Generator
+                        </Button>
+                      )}
+                    >
                     <Text type="secondary">
                       Generate, review, print, or email a summon for this blotter. Sent copies are recorded under Sent Documents.
                     </Text>
@@ -3641,7 +3652,15 @@ const BlotterManagement = ({ filterType = 'all' }) => {
                         style={{ marginTop: 16 }}
                       />
                     )}
-                  </Card>
+                    </Card>
+                  ) : (
+                    <Button
+                      icon={<FileTextOutlined />}
+                      onClick={() => setViewSummonGeneratorVisible(true)}
+                    >
+                      Forgot or need to send a document?
+                    </Button>
+                  )}
                 </Col>
               </Row>
             )}

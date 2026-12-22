@@ -1,13 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Modal } from 'antd';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { message, Modal } from 'antd';
 import api from '../services/api';
 
 const AuthContext = createContext();
+const ADMIN_INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
+const ADMIN_LAST_ACTIVITY_KEY = 'adminLastActivity';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const lastActivityRef = useRef(Date.now());
 
   useEffect(() => {
     checkAuthStatus();
@@ -19,6 +22,19 @@ export const AuthProvider = ({ children }) => {
       const cachedAdmin = localStorage.getItem('adminUser');
 
       if (token) {
+        const lastActivity = Number(localStorage.getItem(ADMIN_LAST_ACTIVITY_KEY));
+        if (
+          Number.isFinite(lastActivity)
+          && lastActivity > 0
+          && Date.now() - lastActivity >= ADMIN_INACTIVITY_TIMEOUT_MS
+        ) {
+          logout();
+          return;
+        }
+        if (!Number.isFinite(lastActivity) || lastActivity <= 0) {
+          localStorage.setItem(ADMIN_LAST_ACTIVITY_KEY, String(Date.now()));
+        }
+
         api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         const response = await api.get('/auth/admin/me');
         
@@ -88,6 +104,7 @@ export const AuthProvider = ({ children }) => {
         Modal.destroyAll();
         localStorage.setItem('adminToken', token);
         localStorage.setItem('adminUser', JSON.stringify(admin));
+        localStorage.setItem(ADMIN_LAST_ACTIVITY_KEY, String(Date.now()));
         api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         
         setUser(admin);
@@ -126,15 +143,109 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const logout = () => {
+  const logout = useCallback(() => {
     Modal.destroyAll();
     localStorage.removeItem('adminToken');
     localStorage.removeItem('adminUser');
+    localStorage.removeItem(ADMIN_LAST_ACTIVITY_KEY);
     delete api.defaults.headers.common['Authorization'];
     setUser(null);
     setIsAuthenticated(false);
     console.log('Logged out successfully');
-  };
+  }, []);
+
+  const updateAdminProfile = useCallback((adminData) => {
+    setUser((currentAdmin) => {
+      const updatedAdmin = { ...currentAdmin, ...adminData };
+      localStorage.setItem('adminUser', JSON.stringify(updatedAdmin));
+      return updatedAdmin;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+
+    let timeoutId;
+    let lastPersistedActivity = 0;
+    let lastTimeoutReset = 0;
+    const getLastActivity = () => {
+      const storedActivity = Number(localStorage.getItem(ADMIN_LAST_ACTIVITY_KEY));
+      const validStoredActivity = Number.isFinite(storedActivity) && storedActivity > 0
+        ? storedActivity
+        : 0;
+      return Math.max(lastActivityRef.current, validStoredActivity);
+    };
+    const scheduleSignOut = () => {
+      window.clearTimeout(timeoutId);
+      const remainingTime = Math.max(
+        0,
+        ADMIN_INACTIVITY_TIMEOUT_MS - (Date.now() - getLastActivity())
+      );
+      timeoutId = window.setTimeout(() => {
+        if (Date.now() - getLastActivity() >= ADMIN_INACTIVITY_TIMEOUT_MS) {
+          logout();
+          message.info('You have been signed out after 30 minutes of inactivity.');
+        } else {
+          scheduleSignOut();
+        }
+      }, remainingTime);
+    };
+    const recordActivity = () => {
+      const now = Date.now();
+      lastActivityRef.current = now;
+      if (now - lastPersistedActivity >= 10000) {
+        localStorage.setItem(ADMIN_LAST_ACTIVITY_KEY, String(now));
+        lastPersistedActivity = now;
+      }
+      if (now - lastTimeoutReset >= 1000) {
+        lastTimeoutReset = now;
+        scheduleSignOut();
+      }
+    };
+    const handleStorageChange = (event) => {
+      if (event.key === 'adminToken' && !event.newValue) {
+        logout();
+      } else if (event.key === ADMIN_LAST_ACTIVITY_KEY) {
+        const sharedActivity = Number(event.newValue);
+        if (Number.isFinite(sharedActivity) && sharedActivity > 0) {
+          lastActivityRef.current = Math.max(lastActivityRef.current, sharedActivity);
+          lastPersistedActivity = Math.max(lastPersistedActivity, sharedActivity);
+        }
+        scheduleSignOut();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleSignOut();
+      }
+    };
+    const activityEvents = ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart'];
+
+    activityEvents.forEach((eventName) => {
+      window.addEventListener(eventName, recordActivity, { passive: true });
+    });
+    window.addEventListener('storage', handleStorageChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (!localStorage.getItem(ADMIN_LAST_ACTIVITY_KEY)) {
+      const now = Date.now();
+      lastActivityRef.current = now;
+      localStorage.setItem(ADMIN_LAST_ACTIVITY_KEY, String(now));
+      lastPersistedActivity = now;
+    } else {
+      lastActivityRef.current = Math.max(lastActivityRef.current, getLastActivity());
+      lastPersistedActivity = getLastActivity();
+    }
+    scheduleSignOut();
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      activityEvents.forEach((eventName) => {
+        window.removeEventListener(eventName, recordActivity);
+      });
+      window.removeEventListener('storage', handleStorageChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isAuthenticated, logout]);
 
   const value = {
     user,
@@ -142,6 +253,7 @@ export const AuthProvider = ({ children }) => {
     isLoading,
     login,
     logout,
+    updateAdminProfile,
     checkAuthStatus
   };
 
